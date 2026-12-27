@@ -208,72 +208,74 @@ def build_ui():
         ".srow{display:flex;align-items:center;justify-content:space-between;padding:15px 18px;border-bottom:1px solid rgba(255,255,255,.05);gap:16px}.srow p{font-size:12.5px;color:var(--m);margin-top:3px}"
         "@media(max-width:900px){body{flex-direction:column}.side{width:100%;flex-direction:row;overflow-x:auto}.grid,.grid2{grid-template-columns:1fr}}"
     )
-    js = (
-        "var O=String.fromCharCode(60),C=String.fromCharCode(62);"
-        "function el(tg,at,inH){return O+tg+(at?' '+at:'')+C+(inH||'')+O+'/'+tg+C}"
-        "var cache={devices:{},active_rooms:[],timeline:[],admins:[]},tm=null;"
-        "var auth={u:localStorage.getItem('hu')||'',p:localStorage.getItem('hp')||''};"
-        "var titles={overview:'Обзор и аналитика установок',geo:'Страны и версии лаунчера',rooms:'Активные комнаты через мост Harmony',settings:'Настройки и администраторы'};"
-        "function hdrs(){return {'Content-Type':'application/json','X-Admin-User':auth.u,'X-Admin-Pass':auth.p}}"
-        "async function doLogin(){"
-        "  var u=document.getElementById('lInp').value.trim(),p=document.getElementById('pInp').value.trim();"
-        "  var r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user:u,pass:p})});"
-        "  var d=await r.json();"
-        "  if(d.ok){auth={u:u,p:p};localStorage.setItem('hu',u);localStorage.setItem('hp',p);document.getElementById('lockScr').style.display='none';document.getElementById('admBadge').textContent=u+' · '+d.role;fetchStats();setRef(10000)}"
-        "  else{document.getElementById('lErr').textContent=d.error||'Ошибка входа'}"
-        "}"
-        "function logout(){localStorage.removeItem('hu');localStorage.removeItem('hp');location.reload()}"
-        "function openTab(n,b){document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('active')});document.querySelectorAll('.nav').forEach(function(x){x.classList.remove('active')});document.getElementById('tab-'+n).classList.add('active');b.classList.add('active');document.getElementById('pageTitle').textContent=titles[n]}"
-        "function fmt(ts){return ts?new Date(ts*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'—'}"
-        "function renderBars(){"
-        "  var list=cache.timeline||[],box=document.getElementById('chartBars');"
-        "  if(!list.length){box.innerHTML=el('div','style=\"color:var(--m);font-size:13px;margin:auto\"','График появится после первых запусков');return}"
-        "  var mx=Math.max.apply(null,list.map(function(x){return Math.max(x.new,x.active,1)}));"
-        "  box.innerHTML=list.map(function(x){var h1=Math.round((x.new/mx)*90)+4,h2=Math.round((x.active/mx)*90)+4;return el('div','class=\"bcol\"',el('div','class=\"bpair\"',el('div','class=\"b1\" style=\"height:'+h1+'px\" title=\"Новых: '+x.new+'\"','')+el('div','class=\"b2\" style=\"height:'+h2+'px\" title=\"Активных: '+x.active+'\"',''))+el('span','',x.day))}).join('');"
-        "}"
-        "function renderDist(mapObj,elId){"
-        "  var arr=Object.entries(mapObj).sort(function(a,b){return b[1]-a[1]});"
-        "  var tot=arr.reduce(function(s,x){return s+x[1]},0)||1,box=document.getElementById(elId);"
-        "  if(!arr.length){box.innerHTML=el('div','style=\"color:var(--m);font-size:13px\"','Нет данных');return}"
-        "  box.innerHTML=arr.map(function(x){var pct=Math.round((x[1]/tot)*100);return el('div','',el('div','class=\"vrow\"',el('span','',x[0])+el('b','',x[1]+' ('+pct+'%)'))+el('div','class=\"vtrack\"',el('div','class=\"vfill\" style=\"width:'+pct+'%\"','')))}).join('');"
-        "}"
-        "function renderUsers(){"
-        "  var q=(document.getElementById('qInp').value||'').trim().toLowerCase();"
-        "  var arr=Object.entries(cache.devices||{}).sort(function(a,b){return (b[1].last||0)-(a[1].last||0)});"
-        "  var f=q?arr.filter(function(x){return (x[0]+(x[1].note||'')+(x[1].geo||'')+(x[1].v||'')).toLowerCase().indexOf(q)!==-1}):arr;"
-        "  var tb=document.getElementById('uBody');"
-        "  if(!f.length){tb.innerHTML=el('tr','',el('td','colspan=\"6\" style=\"text-align:center;color:var(--m);padding:24px\"','Пока нет записей'));return}"
-        "  tb.innerHTML=f.map(function(x){var id=x[0],i=x[1],nt=i.note||'Подписать…';return el('tr','',el('td','',el('code','',id))+el('td','',el('span','class=\"note\" onclick=\"editNote(\''+id+'\')\"',nt))+el('td','',(i.geo||'🌍 Неизвестно'))+el('td','',el('span','class=\"badge\"','v'+(i.v||'?')))+el('td','',String(i.runs||1))+el('td','',fmt(i.last)))}).join('');"
-        "}"
-        "function renderRooms(){"
-        "  var l=cache.active_rooms||[],tb=document.getElementById('rBody');"
-        "  if(!l.length){tb.innerHTML=el('tr','',el('td','colspan=\"4\" style=\"text-align:center;color:var(--m);padding:24px\"','Сейчас нет открытых комнат'));return}"
-        "  tb.innerHTML=l.map(function(r){return el('tr','',el('td','',el('code','',r.code))+el('td','',String(r.guests))+el('td','',Math.floor(r.uptime_sec/60)+' мин '+(r.uptime_sec%60)+' сек')+el('td','',el('button','class=\"btn btn-d\" onclick=\"clsRoom(\''+r.code+'\')\"','Закрыть')))}).join('');"
-        "}"
-        "async function fetchStats(){"
-        "  try{"
-        "    var t0=performance.now();var r=await fetch('/stats.json',{headers:hdrs()});"
-        "    if(r.status===401){document.getElementById('lockScr').style.display='grid';return}"
-        "    var ms=Math.round(performance.now()-t0);cache=await r.json();"
-        "    document.getElementById('srvPing').textContent=ms+' мс';"
-        "    document.getElementById('stUsers').textContent=cache.total_unique_users||0;"
-        "    document.getElementById('st24h').textContent=cache.active_last_24h||0;"
-        "    document.getElementById('stRooms').textContent=cache.active_rooms_count||0;"
-        "    document.getElementById('stRuns').textContent=cache.total_runs||0;"
-        "    document.getElementById('lastSync').textContent='Обновлено в '+new Date().toLocaleTimeString('ru-RU');"
-        "    var gMap={},vMap={};Object.values(cache.devices||{}).forEach(function(d){var g=d.geo||'🌍 Неизвестно';gMap[g]=(gMap[g]||0)+1;var v='v'+(d.v||'?');vMap[v]=(vMap[v]||0)+1});"
-        "    renderBars();renderDist(gMap,'geoTop');renderDist(gMap,'geoFull');renderDist(vMap,'verFull');renderUsers();renderRooms();"
-        "    document.getElementById('admBody').innerHTML=(cache.admins||[]).map(function(a){return el('tr','',el('td','',el('code','',a.user))+el('td','',a.role)+el('td','',el('span','class=\"badge\"','Активен')))}).join('');"
-        "  }catch(e){}"
-        "}"
-        "async function editNote(id){var cur=(cache.devices[id]&&cache.devices[id].note)||'';var v=prompt('Заметка для '+id+':',cur);if(v!==null){await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'set_note',id:id,note:v})});fetchStats()}}"
-        "function setRef(ms){if(tm)clearInterval(tm);var v=Number(ms);document.getElementById('ivLbl').textContent=v?(v/1000)+'с':'пауза';if(v>0)tm=setInterval(fetchStats,v)}"
-        "async function clrTests(){await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'clear_tests'})});fetchStats()}"
-        "async function clsRoom(code){await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'close_room',code:code})});fetchStats()}"
-        "function expJson(){var b=new Blob([JSON.stringify(cache.devices||{},null,2)],{type:'application/json'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='harmony-users-backup.json';a.click()}"
-        "function impJson(inp){var f=inp.files[0];if(!f)return;var rd=new FileReader();rd.onload=async function(){try{var obj=JSON.parse(rd.result);await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'import_json',devices:obj})});fetchStats()}catch(e){alert('Неверный JSON')}};rd.readAsText(f)}"
-        "if(auth.u&&auth.p){document.getElementById('lockScr').style.display='none';document.getElementById('admBadge').textContent=auth.u;fetchStats();setRef(10000)}"
-    )
+    js = """
+var O=String.fromCharCode(60),C=String.fromCharCode(62);
+function el(tg,at,inH){return O+tg+(at?' '+at:'')+C+(inH||'')+O+'/'+tg+C}
+var cache={devices:{},active_rooms:[],timeline:[],admins:[]},tm=null;
+var auth={u:localStorage.getItem('hu')||'',p:localStorage.getItem('hp')||''};
+var titles={overview:'Обзор и аналитика установок',geo:'Страны и версии лаунчера',rooms:'Активные комнаты через мост Harmony',settings:'Настройки и администраторы'};
+function hdrs(){return {'Content-Type':'application/json','X-Admin-User':auth.u,'X-Admin-Pass':auth.p}}
+async function doLogin(){
+  var u=document.getElementById('lInp').value.trim(),p=document.getElementById('pInp').value.trim();
+  try{
+    var r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user:u,pass:p})});
+    var d=await r.json();
+    if(d.ok){auth={u:u,p:p};localStorage.setItem('hu',u);localStorage.setItem('hp',p);document.getElementById('lockScr').style.display='none';document.getElementById('admBadge').textContent=u+' · '+d.role;fetchStats();setRef(10000)}
+    else{document.getElementById('lErr').textContent=d.error||'Неверный логин или пароль'}
+  }catch(e){document.getElementById('lErr').textContent='Ошибка сети: '+e}
+}
+function logout(){localStorage.removeItem('hu');localStorage.removeItem('hp');location.reload()}
+function openTab(n,b){document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('active')});document.querySelectorAll('.nav').forEach(function(x){x.classList.remove('active')});document.getElementById('tab-'+n).classList.add('active');b.classList.add('active');document.getElementById('pageTitle').textContent=titles[n]}
+function fmt(ts){return ts?new Date(ts*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'—'}
+function renderBars(){
+  var list=cache.timeline||[],box=document.getElementById('chartBars');
+  if(!list.length){box.innerHTML=el('div','style="color:var(--m);font-size:13px;margin:auto"','График появится после первых запусков');return}
+  var mx=Math.max.apply(null,list.map(function(x){return Math.max(x.new,x.active,1)}));
+  box.innerHTML=list.map(function(x){var h1=Math.round((x.new/mx)*90)+4,h2=Math.round((x.active/mx)*90)+4;return el('div','class="bcol"',el('div','class="bpair"',el('div','class="b1" style="height:'+h1+'px" title="Новых: '+x.new+'"','')+el('div','class="b2" style="height:'+h2+'px" title="Активных: '+x.active+'"',''))+el('span','',x.day))}).join('');
+}
+function renderDist(mapObj,elId){
+  var arr=Object.entries(mapObj).sort(function(a,b){return b[1]-a[1]});
+  var tot=arr.reduce(function(s,x){return s+x[1]},0)||1,box=document.getElementById(elId);
+  if(!arr.length){box.innerHTML=el('div','style="color:var(--m);font-size:13px"','Нет данных');return}
+  box.innerHTML=arr.map(function(x){var pct=Math.round((x[1]/tot)*100);return el('div','',el('div','class="vrow"',el('span','',x[0])+el('b','',x[1]+' ('+pct+'%)'))+el('div','class="vtrack"',el('div','class="vfill" style="width:'+pct+'%"','')))}).join('');
+}
+function renderUsers(){
+  var q=(document.getElementById('qInp').value||'').trim().toLowerCase();
+  var arr=Object.entries(cache.devices||{}).sort(function(a,b){return (b[1].last||0)-(a[1].last||0)});
+  var f=q?arr.filter(function(x){return (x[0]+(x[1].note||'')+(x[1].geo||'')+(x[1].v||'')).toLowerCase().indexOf(q)!==-1}):arr;
+  var tb=document.getElementById('uBody');
+  if(!f.length){tb.innerHTML=el('tr','',el('td','colspan="6" style="text-align:center;color:var(--m);padding:24px"','Пока нет записей'));return}
+  tb.innerHTML=f.map(function(x){var id=x[0],i=x[1],nt=i.note||'Подписать…';return el('tr','',el('td','',el('code','',id))+el('td','',el('span','class="note" onclick="editNote(\''+id+'\')"',nt))+el('td','',(i.geo||'🌍 Неизвестно'))+el('td','',el('span','class="badge"','v'+(i.v||'?')))+el('td','',String(i.runs||1))+el('td','',fmt(i.last)))}).join('');
+}
+function renderRooms(){
+  var l=cache.active_rooms||[],tb=document.getElementById('rBody');
+  if(!l.length){tb.innerHTML=el('tr','',el('td','colspan="4" style="text-align:center;color:var(--m);padding:24px"','Сейчас нет открытых комнат'));return}
+  tb.innerHTML=l.map(function(r){return el('tr','',el('td','',el('code','',r.code))+el('td','',String(r.guests))+el('td','',Math.floor(r.uptime_sec/60)+' мин '+(r.uptime_sec%60)+' сек')+el('td','',el('button','class="btn btn-d" onclick="clsRoom(\''+r.code+'\')"','Закрыть')))}).join('');
+}
+async function fetchStats(){
+  try{
+    var t0=performance.now();var r=await fetch('/stats.json',{headers:hdrs()});
+    if(r.status===401){document.getElementById('lockScr').style.display='grid';return}
+    var ms=Math.round(performance.now()-t0);cache=await r.json();
+    document.getElementById('srvPing').textContent=ms+' мс';
+    document.getElementById('stUsers').textContent=cache.total_unique_users||0;
+    document.getElementById('st24h').textContent=cache.active_last_24h||0;
+    document.getElementById('stRooms').textContent=cache.active_rooms_count||0;
+    document.getElementById('stRuns').textContent=cache.total_runs||0;
+    document.getElementById('lastSync').textContent='Обновлено в '+new Date().toLocaleTimeString('ru-RU');
+    var gMap={},vMap={};Object.values(cache.devices||{}).forEach(function(d){var g=d.geo||'🌍 Неизвестно';gMap[g]=(gMap[g]||0)+1;var v='v'+(d.v||'?');vMap[v]=(vMap[v]||0)+1});
+    renderBars();renderDist(gMap,'geoTop');renderDist(gMap,'geoFull');renderDist(vMap,'verFull');renderUsers();renderRooms();
+    document.getElementById('admBody').innerHTML=(cache.admins||[]).map(function(a){return el('tr','',el('td','',el('code','',a.user))+el('td','',a.role)+el('td','',el('span','class="badge"','Активен')))}).join('');
+  }catch(e){}
+}
+async function editNote(id){var cur=(cache.devices[id]&&cache.devices[id].note)||'';var v=prompt('Заметка для '+id+':',cur);if(v!==null){await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'set_note',id:id,note:v})});fetchStats()}}
+function setRef(ms){if(tm)clearInterval(tm);var v=Number(ms);document.getElementById('ivLbl').textContent=v?(v/1000)+'с':'пауза';if(v>0)tm=setInterval(fetchStats,v)}
+async function clrTests(){await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'clear_tests'})});fetchStats()}
+async function clsRoom(code){await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'close_room',code:code})});fetchStats()}
+function expJson(){var b=new Blob([JSON.stringify(cache.devices||{},null,2)],{type:'application/json'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='harmony-users-backup.json';a.click()}
+function impJson(inp){var f=inp.files[0];if(!f)return;var rd=new FileReader();rd.onload=async function(){try{var obj=JSON.parse(rd.result);await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'import_json',devices:obj})});fetchStats()}catch(e){alert('Неверный JSON')}};rd.readAsText(f)}
+if(auth.u&&auth.p){document.getElementById('lockScr').style.display='none';document.getElementById('admBadge').textContent=auth.u;fetchStats();setRef(10000)}
+"""
 
     lock = t("div", 'class="lock" id="lockScr"', t("div", 'class="lbox"',
         t("div", 'class="star"', "✦") + t("h2", 'style="font-size:19px;margin-bottom:6px"', "Harmony Control") +
