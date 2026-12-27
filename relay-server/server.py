@@ -154,6 +154,7 @@ async def ws_join(r):
         room_guests.get(code, {}).pop(cid, None)
         if not hws.closed: await hws.send_bytes(cid.to_bytes(2, 'big') + b'\x02')
     return ws
+
 def build_ui():
     O, C = chr(60), chr(62)
     def t(tag, attrs="", inner=""):
@@ -207,7 +208,7 @@ def build_ui():
         ".srow{display:flex;align-items:center;justify-content:space-between;padding:15px 18px;border-bottom:1px solid rgba(255,255,255,.05);gap:16px}.srow p{font-size:12.5px;color:var(--m);margin-top:3px}"
         "@media(max-width:900px){body{flex-direction:column}.side{width:100%;flex-direction:row;overflow-x:auto}.grid,.grid2{grid-template-columns:1fr}}"
     )
-js = (
+    js = (
         "var O=String.fromCharCode(60),C=String.fromCharCode(62);"
         "function el(tg,at,inH){return O+tg+(at?' '+at:'')+C+(inH||'')+O+'/'+tg+C}"
         "var cache={devices:{},active_rooms:[],timeline:[],admins:[]},tm=null;"
@@ -242,12 +243,12 @@ js = (
         "  var f=q?arr.filter(function(x){return (x[0]+(x[1].note||'')+(x[1].geo||'')+(x[1].v||'')).toLowerCase().indexOf(q)!==-1}):arr;"
         "  var tb=document.getElementById('uBody');"
         "  if(!f.length){tb.innerHTML=el('tr','',el('td','colspan=\"6\" style=\"text-align:center;color:var(--m);padding:24px\"','Пока нет записей'));return}"
-        "  tb.innerHTML=f.map(function(x){var id=x[0],i=x[1],nt=i.note||'Подписать…';return el('tr','',el('td','',el('code','',id))+el('td','',el('span','class=\"note\" onclick=\"editNote(\\''+id+'\\')\"',nt))+el('td','',(i.geo||'🌍 Неизвестно'))+el('td','',el('span','class=\"badge\"','v'+(i.v||'?')))+el('td','',String(i.runs||1))+el('td','',fmt(i.last)))}).join('');"
+        "  tb.innerHTML=f.map(function(x){var id=x[0],i=x[1],nt=i.note||'Подписать…';return el('tr','',el('td','',el('code','',id))+el('td','',el('span','class=\"note\" onclick=\"editNote(\''+id+'\')\"',nt))+el('td','',(i.geo||'🌍 Неизвестно'))+el('td','',el('span','class=\"badge\"','v'+(i.v||'?')))+el('td','',String(i.runs||1))+el('td','',fmt(i.last)))}).join('');"
         "}"
         "function renderRooms(){"
         "  var l=cache.active_rooms||[],tb=document.getElementById('rBody');"
         "  if(!l.length){tb.innerHTML=el('tr','',el('td','colspan=\"4\" style=\"text-align:center;color:var(--m);padding:24px\"','Сейчас нет открытых комнат'));return}"
-        "  tb.innerHTML=l.map(function(r){return el('tr','',el('td','',el('code','',r.code))+el('td','',String(r.guests))+el('td','',Math.floor(r.uptime_sec/60)+' мин '+(r.uptime_sec%60)+' сек')+el('td','',el('button','class=\"btn btn-d\" onclick=\"clsRoom(\\''+r.code+'\\')\"','Закрыть')))}).join('');"
+        "  tb.innerHTML=l.map(function(r){return el('tr','',el('td','',el('code','',r.code))+el('td','',String(r.guests))+el('td','',Math.floor(r.uptime_sec/60)+' мин '+(r.uptime_sec%60)+' сек')+el('td','',el('button','class=\"btn btn-d\" onclick=\"clsRoom(\''+r.code+'\')\"','Закрыть')))}).join('');"
         "}"
         "async function fetchStats(){"
         "  try{"
@@ -273,69 +274,86 @@ js = (
         "function impJson(inp){var f=inp.files[0];if(!f)return;var rd=new FileReader();rd.onload=async function(){try{var obj=JSON.parse(rd.result);await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'import_json',devices:obj})});fetchStats()}catch(e){alert('Неверный JSON')}};rd.readAsText(f)}"
         "if(auth.u&&auth.p){document.getElementById('lockScr').style.display='none';document.getElementById('admBadge').textContent=auth.u;fetchStats();setRef(10000)}"
     )
-js = (
-        "var O=String.fromCharCode(60),C=String.fromCharCode(62);"
-        "function el(tg,at,inH){return O+tg+(at?' '+at:'')+C+(inH||'')+O+'/'+tg+C}"
-        "var cache={devices:{},active_rooms:[],timeline:[],admins:[]},tm=null;"
-        "var auth={u:localStorage.getItem('hu')||'',p:localStorage.getItem('hp')||''};"
-        "var titles={overview:'Обзор и аналитика установок',geo:'Страны и версии лаунчера',rooms:'Активные комнаты через мост Harmony',settings:'Настройки и администраторы'};"
-        "function hdrs(){return {'Content-Type':'application/json','X-Admin-User':auth.u,'X-Admin-Pass':auth.p}}"
-        "async function doLogin(){"
-        "  var u=document.getElementById('lInp').value.trim(),p=document.getElementById('pInp').value.trim();"
-        "  var r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user:u,pass:p})});"
-        "  var d=await r.json();"
-        "  if(d.ok){auth={u:u,p:p};localStorage.setItem('hu',u);localStorage.setItem('hp',p);document.getElementById('lockScr').style.display='none';document.getElementById('admBadge').textContent=u+' · '+d.role;fetchStats();setRef(10000)}"
-        "  else{document.getElementById('lErr').textContent=d.error||'Ошибка входа'}"
-        "}"
-        "function logout(){localStorage.removeItem('hu');localStorage.removeItem('hp');location.reload()}"
-        "function openTab(n,b){document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('active')});document.querySelectorAll('.nav').forEach(function(x){x.classList.remove('active')});document.getElementById('tab-'+n).classList.add('active');b.classList.add('active');document.getElementById('pageTitle').textContent=titles[n]}"
-        "function fmt(ts){return ts?new Date(ts*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'—'}"
-        "function renderBars(){"
-        "  var list=cache.timeline||[],box=document.getElementById('chartBars');"
-        "  if(!list.length){box.innerHTML=el('div','style=\"color:var(--m);font-size:13px;margin:auto\"','График появится после первых запусков');return}"
-        "  var mx=Math.max.apply(null,list.map(function(x){return Math.max(x.new,x.active,1)}));"
-        "  box.innerHTML=list.map(function(x){var h1=Math.round((x.new/mx)*90)+4,h2=Math.round((x.active/mx)*90)+4;return el('div','class=\"bcol\"',el('div','class=\"bpair\"',el('div','class=\"b1\" style=\"height:'+h1+'px\" title=\"Новых: '+x.new+'\"','')+el('div','class=\"b2\" style=\"height:'+h2+'px\" title=\"Активных: '+x.active+'\"',''))+el('span','',x.day))}).join('');"
-        "}"
-        "function renderDist(mapObj,elId){"
-        "  var arr=Object.entries(mapObj).sort(function(a,b){return b[1]-a[1]});"
-        "  var tot=arr.reduce(function(s,x){return s+x[1]},0)||1,box=document.getElementById(elId);"
-        "  if(!arr.length){box.innerHTML=el('div','style=\"color:var(--m);font-size:13px\"','Нет данных');return}"
-        "  box.innerHTML=arr.map(function(x){var pct=Math.round((x[1]/tot)*100);return el('div','',el('div','class=\"vrow\"',el('span','',x[0])+el('b','',x[1]+' ('+pct+'%)'))+el('div','class=\"vtrack\"',el('div','class=\"vfill\" style=\"width:'+pct+'%\"','')))}).join('');"
-        "}"
-        "function renderUsers(){"
-        "  var q=(document.getElementById('qInp').value||'').trim().toLowerCase();"
-        "  var arr=Object.entries(cache.devices||{}).sort(function(a,b){return (b[1].last||0)-(a[1].last||0)});"
-        "  var f=q?arr.filter(function(x){return (x[0]+(x[1].note||'')+(x[1].geo||'')+(x[1].v||'')).toLowerCase().indexOf(q)!==-1}):arr;"
-        "  var tb=document.getElementById('uBody');"
-        "  if(!f.length){tb.innerHTML=el('tr','',el('td','colspan=\"6\" style=\"text-align:center;color:var(--m);padding:24px\"','Пока нет записей'));return}"
-        "  tb.innerHTML=f.map(function(x){var id=x[0],i=x[1],nt=i.note||'Подписать…';return el('tr','',el('td','',el('code','',id))+el('td','',el('span','class=\"note\" onclick=\"editNote(\\''+id+'\\')\"',nt))+el('td','',(i.geo||'🌍 Неизвестно'))+el('td','',el('span','class=\"badge\"','v'+(i.v||'?')))+el('td','',String(i.runs||1))+el('td','',fmt(i.last)))}).join('');"
-        "}"
-        "function renderRooms(){"
-        "  var l=cache.active_rooms||[],tb=document.getElementById('rBody');"
-        "  if(!l.length){tb.innerHTML=el('tr','',el('td','colspan=\"4\" style=\"text-align:center;color:var(--m);padding:24px\"','Сейчас нет открытых комнат'));return}"
-        "  tb.innerHTML=l.map(function(r){return el('tr','',el('td','',el('code','',r.code))+el('td','',String(r.guests))+el('td','',Math.floor(r.uptime_sec/60)+' мин '+(r.uptime_sec%60)+' сек')+el('td','',el('button','class=\"btn btn-d\" onclick=\"clsRoom(\\''+r.code+'\\')\"','Закрыть')))}).join('');"
-        "}"
-        "async function fetchStats(){"
-        "  try{"
-        "    var t0=performance.now();var r=await fetch('/stats.json',{headers:hdrs()});"
-        "    if(r.status===401){document.getElementById('lockScr').style.display='grid';return}"
-        "    var ms=Math.round(performance.now()-t0);cache=await r.json();"
-        "    document.getElementById('srvPing').textContent=ms+' мс';"
-        "    document.getElementById('stUsers').textContent=cache.total_unique_users||0;"
-        "    document.getElementById('st24h').textContent=cache.active_last_24h||0;"
-        "    document.getElementById('stRooms').textContent=cache.active_rooms_count||0;"
-        "    document.getElementById('stRuns').textContent=cache.total_runs||0;"
-        "    document.getElementById('lastSync').textContent='Обновлено в '+new Date().toLocaleTimeString('ru-RU');"
-        "    var gMap={},vMap={};Object.values(cache.devices||{}).forEach(function(d){var g=d.geo||'🌍 Неизвестно';gMap[g]=(gMap[g]||0)+1;var v='v'+(d.v||'?');vMap[v]=(vMap[v]||0)+1});"
-        "    renderBars();renderDist(gMap,'geoTop');renderDist(gMap,'geoFull');renderDist(vMap,'verFull');renderUsers();renderRooms();"
-        "    document.getElementById('admBody').innerHTML=(cache.admins||[]).map(function(a){return el('tr','',el('td','',el('code','',a.user))+el('td','',a.role)+el('td','',el('span','class=\"badge\"','Активен')))}).join('');"
-        "  }catch(e){}"
-        "}"
-        "async function editNote(id){var cur=(cache.devices[id]&&cache.devices[id].note)||'';var v=prompt('Заметка для '+id+':',cur);if(v!==null){await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'set_note',id:id,note:v})});fetchStats()}}"
-        "function setRef(ms){if(tm)clearInterval(tm);var v=Number(ms);document.getElementById('ivLbl').textContent=v?(v/1000)+'с':'пауза';if(v>0)tm=setInterval(fetchStats,v)}"
-        "async function clrTests(){await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'clear_tests'})});fetchStats()}"
-        "async function clsRoom(code){await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'close_room',code:code})});fetchStats()}"
-        "function expJson(){var b=new Blob([JSON.stringify(cache.devices||{},null,2)],{type:'application/json'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='harmony-users-backup.json';a.click()}"
-        "function impJson(inp){var f=inp.files[0];if(!f)return;var rd=new FileReader();rd.onload=async function(){try{var obj=JSON.parse(rd.result);await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'import_json',devices:obj})});fetchStats()}catch(e){alert('Неверный JSON')}};rd.readAsText(f)}"
-        "if(auth.u&&auth.p){document.getElementById('lockScr').style.display='none';document.getElementById('admBadge').textContent=auth.u;fetchStats();setRef(10000)}"
+
+    lock = t("div", 'class="lock" id="lockScr"', t("div", 'class="lbox"',
+        t("div", 'class="star"', "✦") + t("h2", 'style="font-size:19px;margin-bottom:6px"', "Harmony Control") +
+        t("p", 'style="font-size:13px;color:var(--m);margin-bottom:16px"', "Вход для администрации") +
+        v("input", 'class="inp" id="lInp" placeholder="Логин" style="width:100%;margin-bottom:9px"') +
+        v("input", 'class="inp" id="pInp" type="password" placeholder="Пароль" style="width:100%;margin-bottom:12px" onkeydown="if(event.key===\'Enter\')doLogin()"') +
+        t("button", 'class="btn" style="width:100%" onclick="doLogin()"', "Войти") +
+        t("div", 'id="lErr" style="color:var(--d);font-size:12px;margin-top:8px"')
+    ))
+
+    side = t("aside", 'class="side"',
+        t("div", 'class="brand"', t("div", 'class="star"', "✦") + t("div", "", t("h1", "", "Harmony Control") + t("small", 'id="admBadge"', "Мост 443 и Аналитика"))) +
+        t("button", 'class="nav active" onclick="openTab(\'overview\',this)"', t("span", "", "◈") + "Обзор и игроки") +
+        t("button", 'class="nav" onclick="openTab(\'geo\',this)"', t("span", "", "🌍") + "Страны и версии") +
+        t("button", 'class="nav" onclick="openTab(\'rooms\',this)"', t("span", "", "⌁") + "Активные комнаты") +
+        t("button", 'class="nav" onclick="openTab(\'settings\',this)"', t("span", "", "⚙") + "Настройки и админы") +
+        t("div", 'class="foot"', t("div", "", t("span", 'class="dot"') + 'Сервер 443 · Пинг ' + t("b", 'id="srvPing" style="color:#fff"', "—")) + t("div", 'style="margin-top:6px;font-size:11px" id="lastSync"', "Ожидание входа…"))
     )
+
+    tab_ov = t("section", 'id="tab-overview" class="tab active"',
+        t("div", 'class="grid"',
+            t("div", 'class="card"', t("small", "", "Всего скачали (ID)") + t("b", 'id="stUsers"', "0")) +
+            t("div", 'class="card"', t("small", "", "Активны за 24ч") + t("b", 'id="st24h"', "0")) +
+            t("div", 'class="card"', t("small", "", "Активных комнат") + t("b", 'id="stRooms"', "0")) +
+            t("div", 'class="card"', t("small", "", "Всего запусков") + t("b", 'id="stRuns"', "0"))
+        ) +
+        t("div", 'class="grid2"',
+            t("div", 'class="panel"', t("div", 'class="phead"', t("h3", "", "Новые и активные за всё время") + t("small", 'style="color:var(--m)"', t("span", 'style="color:var(--a)"', "■") + " Новые · " + t("span", 'style="color:var(--a2)"', "■") + " Активные")) + t("div", 'class="bars" id="chartBars"')) +
+            t("div", 'class="panel"', t("div", 'class="phead"', t("h3", "", "Топ стран")) + t("div", 'class="vlist" id="geoTop"'))
+        ) +
+        t("div", 'class="panel"',
+            t("div", 'class="phead"', t("h3", "", "Все устройства") + v("input", 'class="inp" id="qInp" placeholder="Поиск по ID, заметке, стране, версии…" oninput="renderUsers()"')) +
+            t("table", "", t("thead", "", t("tr", "", t("th","","ID")+t("th","","Заметка")+t("th","","Страна / Город")+t("th","","Версия")+t("th","","Запусков")+t("th","","Последний вход"))) + t("tbody", 'id="uBody"'))
+        )
+    )
+
+    tab_geo = t("section", 'id="tab-geo" class="tab"', t("div", 'class="grid2"',
+        t("div", 'class="panel"', t("div", 'class="phead"', t("h3", "", "Распределение по странам")) + t("div", 'class="vlist" id="geoFull"')) +
+        t("div", 'class="panel"', t("div", 'class="phead"', t("h3", "", "Распределение по версиям")) + t("div", 'class="vlist" id="verFull"'))
+    ))
+
+    tab_rooms = t("section", 'id="tab-rooms" class="tab"', t("div", 'class="panel"',
+        t("div", 'class="phead"', t("h3", "", "Живые комнаты Harmony (порт 443)") + t("button", 'class="btn" onclick="fetchStats()"', "Обновить")) +
+        t("table", "", t("thead", "", t("tr", "", t("th","","Код комнаты")+t("th","","Друзей")+t("th","","Время работы")+t("th","","Действие"))) + t("tbody", 'id="rBody"'))
+    ))
+
+    tab_set = t("section", 'id="tab-settings" class="tab"',
+        t("div", 'class="panel"', t("div", 'class="phead"', t("h3", "", "Команда администраторов")) + t("table", "", t("thead", "", t("tr", "", t("th","","Логин")+t("th","","Роль")+t("th","","Статус"))) + t("tbody", 'id="admBody"'))) +
+        t("div", 'class="panel"', t("div", 'class="phead"', t("h3", "", "Настройки и резервные копии")) +
+            t("div", 'class="srow"', t("div","",t("b","","Интервал автообновления")+t("p","","Частота обновления данных с сервера")) + t("select",'onchange="setRef(this.value)"',t("option",'value="5000"',"5 сек")+t("option",'value="10000" selected',"10 сек")+t("option",'value="30000"',"30 сек")+t("option",'value="0"',"Пауза"))) +
+            t("div", 'class="srow"', t("div","",t("b","","Экспорт базы (JSON)")+t("p","","Скачать файл со всеми ID, странами и заметками")) + t("button",'class="btn" onclick="expJson()"',"Скачать JSON")) +
+            t("div", 'class="srow"', t("div","",t("b","","Импорт базы (JSON)")+t("p","","Восстановить статистику из сохранённого файла")) + t("label",'class="btn" style="display:inline-block"',"Загрузить JSON"+v("input",'type="file" accept=".json" hidden onchange="impJson(this)"'))) +
+            t("div", 'class="srow"', t("div","",t("b","","Очистить тесты (TEST-...)")+t("p","","Удалить проверочные записи")) + t("button",'class="btn btn-d" onclick="clrTests()"',"Очистить"))
+        )
+    )
+
+    main = t("main", 'class="main"',
+        t("div", 'class="top"', t("div", "", t("h2", 'id="pageTitle"', "Обзор и аналитика установок") + t("p", "", "Реальное число игроков, стран, версий и активных комнат")) +
+        t("div", 'class="pill"', t("span", 'class="dot"') + 'Обновление: ' + t("b", 'id="ivLbl" style="color:#fff"', "10с") + ' · ' + t("a", 'href="#" onclick="logout();return false" style="color:var(--a);text-decoration:none"', "Выйти"))) +
+        tab_ov + tab_geo + tab_rooms + tab_set
+    )
+
+    head = t("head", "", v("meta", 'charset="utf-8"') + v("meta", 'name="viewport" content="width=device-width,initial-scale=1"') + t("title", "", "✦ Harmony Control") + t("style", "", css))
+    body = t("body", "", lock + side + main + t("script", "", js))
+    return f"{O}!doctype html{C}" + t("html", 'lang="ru"', head + body)
+
+HTML_PAGE = build_ui()
+
+async def stats_page(r):
+    return web.Response(text=HTML_PAGE, content_type='text/html')
+
+app = web.Application()
+app.router.add_get('/', health)
+app.router.add_get('/ping', ping_install)
+app.router.add_post('/api/login', login_api)
+app.router.add_get('/stats', stats_page)
+app.router.add_get('/stats.json', stats_json)
+app.router.add_post('/admin', admin_action)
+app.router.add_get('/host/{code}', ws_host)
+app.router.add_get('/join/{code}', ws_join)
+
+if __name__ == '__main__':
+    web.run_app(app, host='0.0.0.0', port=int(os.environ.get('PORT', 8080)))
