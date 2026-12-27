@@ -567,6 +567,38 @@ async def admin_action(request):
     elif action == "resolve_appeal":
         dev_id = str(data.get("id", "")).strip()
         decision = str(data.get("decision", "rejected")).strip()
+        comment = str(data.get("comment", "")).strip()[:300]
+        for ap in STATE.setdefault("appeals", []):
+            if ap["id"] == dev_id and ap["status"] == "pending":
+                ap["status"] = decision
+                ap["resolved_by"] = u
+                if comment:
+                    ap["comment"] = comment
+        if decision == "approved" and dev_id:
+            STATE["banned_ids"].discard(dev_id)
+            STATE.setdefault("bans_info", {}).pop(dev_id, None)
+            if comment:
+                STATE["user_messages"][dev_id] = {"text": f"Апелляция одобрена: {comment}", "author": u, "ts": now_ts()}
+            add_audit(u, "Одобрил апелляцию и разбанил", f"{dev_id} {comment}".strip())
+            add_event("appeal", f"Апелляция {dev_id[:10]} одобрена ({u})", dev_id)
+        else:
+            if dev_id in STATE.setdefault("bans_info", {}):
+                STATE["bans_info"][dev_id]["appeal_reply"] = comment or "Отклонено администрацией"
+                STATE["bans_info"][dev_id]["appeal_by"] = u
+            add_audit(u, "Отклонил апелляцию", f"{dev_id}: {comment}".strip())
+            add_event("appeal", f"Апелляция {dev_id[:10]} отклонена ({u})", dev_id)
+        trigger_gist_save()
+
+    elif action == "del_reply":
+        idx = int(data.get("idx", -1))
+        reps = STATE.setdefault("user_replies", [])
+        if 0 <= idx < len(reps):
+            reps.pop(idx)
+            trigger_gist_save()
+
+    
+        dev_id = str(data.get("id", "")).strip()
+        decision = str(data.get("decision", "rejected")).strip()
         for ap in STATE.setdefault("appeals", []):
             if ap["id"] == dev_id and ap["status"] == "pending":
                 ap["status"] = decision
