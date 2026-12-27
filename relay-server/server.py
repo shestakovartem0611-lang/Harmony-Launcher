@@ -362,6 +362,10 @@ async def stats_json(request):
         "online": (ts - admin_last_seen.get(name, 0)) < 35
     } for name, info in ADMINS.items()]
 
+    for d_id, d_obj in list(devices.items()):
+        if d_obj.get("geo", {}).get("code") == "UN" and d_obj.get("ip"):
+            asyncio.create_task(resolve_geo(d_obj["ip"], d_id))
+
     recent_history = [h for h in STATE["rooms_history"] if ts - h.get("closed_at", ts) < 86400]
 
     return web.json_response({
