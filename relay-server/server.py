@@ -14,12 +14,12 @@ TG_BOT_TOKEN = os.environ.get("TG_BOT_TOKEN", "").strip()
 TG_CHAT_ID = os.environ.get("TG_CHAT_ID", "").strip()
 
 DEFAULT_ADMINS = {
-    "Harmony0611": {"pass": "Harmonyadmin", "role": "Создатель", "active": True, "bypass_until": 0},
-    "GhostiPeeK": {"pass": "GhostiPeeK12", "role": "Администратор", "active": True, "bypass_until": 0},
+    "Harmony0611": {"pass": os.environ.get("ADMIN_PASS_1", "Harmonyadmin"), "role": "Создатель", "active": True, "bypass_until": 0},
+    "GhostiPeeK": {"pass": os.environ.get("ADMIN_PASS_2", "GhostiPeeK12"), "role": "Администратор", "active": True, "bypass_until": 0},
 }
 ADMINS = {
-    "Harmony0611": {"pass": "Harmonyadmin", "role": "Создатель"},
-    "GhostiPeeK": {"pass": "GhostiPeeK12", "role": "Администратор"},
+    "Harmony0611": {"pass": os.environ.get("ADMIN_PASS_1", "Harmonyadmin"), "role": "Создатель"},
+    "GhostiPeeK": {"pass": os.environ.get("ADMIN_PASS_2", "GhostiPeeK12"), "role": "Администратор"},
 }
 
 admin_last_seen = {}
@@ -383,8 +383,8 @@ def is_rate_limited(key, limit, window):
 
 def get_admins_db():
     db = {
-        "Harmony0611": {"pass": "Harmonyadmin", "role": "Создатель"},
-        "GhostiPeeK": {"pass": "GhostiPeeK12", "role": "Администратор"},
+        "Harmony0611": {"pass": os.environ.get("ADMIN_PASS_1", "Harmonyadmin"), "role": "Создатель"},
+        "GhostiPeeK": {"pass": os.environ.get("ADMIN_PASS_2", "GhostiPeeK12"), "role": "Администратор"},
     }
     if isinstance(STATE.get("admins"), dict):
         db.update(STATE["admins"])
