@@ -6,7 +6,7 @@ ADMINS = {
     "Harmony0611": {"pass": "Harmonyadmin", "role": "Создатель"},
     "GhostiPeeK": {"pass": "GhostiPeeK12", "role": "Администратор"},
 }
-hosts, room_created, room_guests, devices, ip_geo_cache = {}, {}, {}, {}, {}
+hosts, room_created, room_guests, devices, ip_geo_cache, admin_seen = {}, {}, {}, {}, {}, {}
 
 async def resolve_geo(ip, dev_id):
     if not ip or ip.startswith(("127.", "10.", "192.168.")):
@@ -67,6 +67,7 @@ async def stats_json(r):
     if not u:
         return web.json_response({"error": "unauthorized"}, status=401)
     now = int(time.time())
+    admin_seen[u] = now
     today = sum(1 for d in devices.values() if now - d["last"] < 86400)
     online_now = sum(1 for d in devices.values() if now - d["last"] < 90)
     total_runs = sum(d.get("runs", 1) for d in devices.values())
@@ -88,7 +89,7 @@ async def stats_json(r):
         "timeline": timeline,
         "active_rooms": active_rooms,
         "devices": devices,
-        "admins": [{"user": k, "role": v["role"]} for k, v in ADMINS.items()],
+        "admins": [{"user": k, "role": v["role"], "online": (now - admin_seen.get(k, 0)) < 35, "last": admin_seen.get(k, 0)} for k, v in ADMINS.items()],
     })
 
 async def admin_action(r):
@@ -271,7 +272,7 @@ async function fetchStats(){
     document.getElementById('lastSync').textContent='Обновлено в '+new Date().toLocaleTimeString('ru-RU');
     var gMap={},vMap={};Object.values(cache.devices||{}).forEach(function(d){var g=d.geo||'🌍 Неизвестно';gMap[g]=(gMap[g]||0)+1;var v='v'+(d.v||'?');vMap[v]=(vMap[v]||0)+1});
     renderBars();renderDist(gMap,'geoTop');renderDist(gMap,'geoFull');renderDist(vMap,'verFull');renderUsers();renderRooms();
-    document.getElementById('admBody').innerHTML=(cache.admins||[]).map(function(a){return el('tr','',el('td','',el('code','',a.user))+el('td','',a.role)+el('td','',el('span','class="badge"','Активен')))}).join('');
+    document.getElementById('admBody').innerHTML=(cache.admins||[]).map(function(a){var st=a.online?'<span style="color:#34d399;font-weight:600">● В сети (в админке)</span>':'<span style="color:var(--m)">○ Офлайн</span>';return el('tr','',el('td','',el('code','',a.user))+el('td','',a.role)+el('td','',st))}).join('');
   }catch(e){}
 }
 async function editNote(id){var cur=(cache.devices[id]&&cache.devices[id].note)||'';var v=prompt('Заметка для '+id+':',cur);if(v!==null){await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'set_note',id:id,note:v})});fetchStats()}}
