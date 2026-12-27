@@ -9,6 +9,7 @@ ADMINS = {
 hosts, room_created, room_guests, devices, ip_geo_cache, admin_seen = {}, {}, {}, {}, {}, {}
 
 async def resolve_geo(ip, dev_id):
+    ip = (ip or "").strip().split(":")[0]
     if not ip or ip.startswith(("127.", "10.", "192.168.")):
         return
     if ip in ip_geo_cache:
@@ -17,15 +18,22 @@ async def resolve_geo(ip, dev_id):
         return
     try:
         async with aiohttp.ClientSession() as sess:
-            async with sess.get(f"https://ipwho.is{ip}", timeout=6) as r:
-                d = await r.json()
-                if d.get("success"):
-                    cc = d.get("country_code", "")
-                    flag = "".join(chr(127397 + ord(c)) for c in cc.upper()) if len(cc) == 2 else "🌍"
-                    label = f"{flag} {d.get('country', '')}, {d.get('city', '')}".strip(", ")
-                    ip_geo_cache[ip] = label
-                    if dev_id in devices:
-                        devices[dev_id]["geo"] = label
+            for url in (f"https://ipinfo.io/{ip}/json", f"https://ipapi.co/{ip}/json/", f"https://ipwho.is/{ip}"):
+                try:
+                    async with sess.get(url, timeout=5, headers={"User-Agent": "HarmonyRelay/1.0"}) as r:
+                        d = await r.json(content_type=None)
+                        cc = (d.get("country_code") or d.get("countryCode") or (d.get("country") if len(str(d.get("country", ""))) == 2 else "")).upper()
+                        country = d.get("country_name") or (d.get("country") if len(str(d.get("country", ""))) > 2 else cc)
+                        city = d.get("city") or ""
+                        if cc and len(cc) == 2:
+                            flag = "".join(chr(127397 + ord(c)) for c in cc)
+                            label = f"{flag} {country}, {city}".strip(", ")
+                            ip_geo_cache[ip] = label
+                            if dev_id in devices:
+                                devices[dev_id]["geo"] = label
+                            return
+                except Exception:
+                    continue
     except Exception:
         pass
 
