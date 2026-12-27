@@ -32,6 +32,9 @@ STATE = {
     "crashes": [],
     "rooms_history": [],
     "audit_log": [],
+    "team_notes": {"motd": "", "motd_by": "", "maint": "", "maint_by": ""},
+    "motd_history": [],
+    "maint_history": [],
     "user_messages": {},
     "banned_ids": set(),
     "motd": {"text": "", "type": "info", "updated_at": 0, "author": ""},
@@ -530,6 +533,21 @@ async def admin_action(request):
 
     elif action == "set_motd":
         text = str(data.get("text", "")).strip()[:300]
+        mtype = str(data.get("type", "info")).strip()
+        STATE["motd"] = {"text": text, "type": mtype, "updated_at": now_ts(), "author": u}
+        STATE.setdefault("motd_history", []).insert(0, {
+            "time": datetime.now(timezone(timedelta(hours=3))).strftime("%d.%m %H:%M"),
+            "author": u,
+            "type": mtype,
+            "text": text
+        })
+        del STATE["motd_history"][30:]
+        add_audit(u, "Обновил объявление (MotD)", text or "(скрыто)")
+        add_event("motd", f"Объявление ({u}): {text[:45] or 'скрыто'}")
+        trigger_gist_save()
+
+    
+        text = str(data.get("text", "")).strip()[:300]
         mtype = data.get("type", "info")
         STATE["motd"] = {"text": text, "type": mtype, "updated_at": now_ts(), "author": u}
         add_event("motd", f"Объявление ({u}): {text or 'снято'}")
@@ -549,6 +567,16 @@ async def admin_action(request):
             STATE["config"]["room_ttl_minutes"] = max(10, min(1440, int(cfg["room_ttl_minutes"])))
         add_event("config", f"Конфиг обновлён ({u})")
         add_audit(u, "Изменил Remote Config", json.dumps(STATE["config"]["flags"]))
+
+    elif action == "save_team_note":
+        scope = str(data.get("scope", "")).strip()
+        note = str(data.get("note", "")).strip()[:600]
+        tn = STATE.setdefault("team_notes", {"motd": "", "motd_by": "", "maint": "", "maint_by": ""})
+        if scope in ("motd", "maint"):
+            tn[scope] = note
+            tn[f"{scope}_by"] = f"{u} · {datetime.now(timezone(timedelta(hours=3))).strftime('%d.%m %H:%M')}"
+            add_audit(u, f"Обновил командную заметку ({scope})", note[:60] or "(очищено)")
+            trigger_gist_save()
 
     elif action == "set_user_msg":
         dev_id = str(data.get("id", "")).strip()
