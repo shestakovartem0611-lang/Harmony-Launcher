@@ -561,6 +561,16 @@ async def admin_action(request):
             STATE["config"]["min_version"] = str(cfg["min_version"]).strip()[:20]
         if "maintenance" in cfg and isinstance(cfg["maintenance"], dict):
             STATE["config"]["maintenance"].update(cfg["maintenance"])
+            _mc = STATE["config"]["maintenance"]
+            STATE.setdefault("maint_history", []).insert(0, {
+                "time": datetime.now(timezone(timedelta(hours=3))).strftime("%d.%m %H:%M"),
+                "author": u,
+                "enabled": bool(_mc.get("enabled")),
+                "reason": _mc.get("reason", ""),
+                "eta": _mc.get("eta", "")
+            })
+            del STATE["maint_history"][30:]
+            trigger_gist_save()
         if "max_room_players" in cfg:
             STATE["config"]["max_room_players"] = max(2, min(50, int(cfg["max_room_players"])))
         if "room_ttl_minutes" in cfg:
