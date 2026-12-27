@@ -341,6 +341,8 @@ async def player_action(request):
             if ap["id"] == dev_id and ap["status"] == "pending":
                 ap["text"] = text
                 ap["ts"] = ts
+                add_event("appeal", f"Обновлена апелляция от {nick or dev_id[:10]}: {text[:45]}", dev_id)
+                trigger_gist_save()
                 return web.json_response({"ok": True, "updated": True})
         b_info = STATE.setdefault("bans_info", {}).get(dev_id, {})
         STATE.setdefault("appeals", []).insert(0, {
