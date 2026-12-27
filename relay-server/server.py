@@ -482,7 +482,7 @@ async def stats_json(request):
         "active_rooms_count": len(rooms_list),
         "total_runs": total_runs,
         "devices": devices,
-        "banned_ids": STATE["banned_ids"],
+        "banned_ids": list(STATE["banned_ids"]),
         "bans_info": STATE.setdefault("bans_info", {}),
         "appeals": STATE.setdefault("appeals", [])[:50],
         "user_replies": STATE.setdefault("user_replies", [])[:50],
