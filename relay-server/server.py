@@ -208,7 +208,7 @@ def build_ui():
         ".srow{display:flex;align-items:center;justify-content:space-between;padding:15px 18px;border-bottom:1px solid rgba(255,255,255,.05);gap:16px}.srow p{font-size:12.5px;color:var(--m);margin-top:3px}"
         "@media(max-width:900px){body{flex-direction:column}.side{width:100%;flex-direction:row;overflow-x:auto}.grid,.grid2{grid-template-columns:1fr}}"
     )
-    js = """
+    js = r"""
 var O=String.fromCharCode(60),C=String.fromCharCode(62);
 function el(tg,at,inH){return O+tg+(at?' '+at:'')+C+(inH||'')+O+'/'+tg+C}
 var cache={devices:{},active_rooms:[],timeline:[],admins:[]},tm=null;
@@ -216,13 +216,15 @@ var auth={u:localStorage.getItem('hu')||'',p:localStorage.getItem('hp')||''};
 var titles={overview:'Обзор и аналитика установок',geo:'Страны и версии лаунчера',rooms:'Активные комнаты через мост Harmony',settings:'Настройки и администраторы'};
 function hdrs(){return {'Content-Type':'application/json','X-Admin-User':auth.u,'X-Admin-Pass':auth.p}}
 async function doLogin(){
+  var err=document.getElementById('lErr');
+  err.textContent='Проверка...';
   var u=document.getElementById('lInp').value.trim(),p=document.getElementById('pInp').value.trim();
   try{
     var r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user:u,pass:p})});
     var d=await r.json();
-    if(d.ok){auth={u:u,p:p};localStorage.setItem('hu',u);localStorage.setItem('hp',p);document.getElementById('lockScr').style.display='none';document.getElementById('admBadge').textContent=u+' · '+d.role;fetchStats();setRef(10000)}
-    else{document.getElementById('lErr').textContent=d.error||'Неверный логин или пароль'}
-  }catch(e){document.getElementById('lErr').textContent='Ошибка сети: '+e}
+    if(d.ok){err.textContent='';auth={u:u,p:p};localStorage.setItem('hu',u);localStorage.setItem('hp',p);document.getElementById('lockScr').style.display='none';document.getElementById('admBadge').textContent=u+' · '+d.role;fetchStats();setRef(10000)}
+    else{err.textContent=d.error||'Неверный логин или пароль'}
+  }catch(e){err.textContent='Ошибка соединения: '+e}
 }
 function logout(){localStorage.removeItem('hu');localStorage.removeItem('hp');location.reload()}
 function openTab(n,b){document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('active')});document.querySelectorAll('.nav').forEach(function(x){x.classList.remove('active')});document.getElementById('tab-'+n).classList.add('active');b.classList.add('active');document.getElementById('pageTitle').textContent=titles[n]}
@@ -245,12 +247,14 @@ function renderUsers(){
   var f=q?arr.filter(function(x){return (x[0]+(x[1].note||'')+(x[1].geo||'')+(x[1].v||'')).toLowerCase().indexOf(q)!==-1}):arr;
   var tb=document.getElementById('uBody');
   if(!f.length){tb.innerHTML=el('tr','',el('td','colspan="6" style="text-align:center;color:var(--m);padding:24px"','Пока нет записей'));return}
-  tb.innerHTML=f.map(function(x){var id=x[0],i=x[1],nt=i.note||'Подписать…';return el('tr','',el('td','',el('code','',id))+el('td','',el('span','class="note" onclick="editNote(\''+id+'\')"',nt))+el('td','',(i.geo||'🌍 Неизвестно'))+el('td','',el('span','class="badge"','v'+(i.v||'?')))+el('td','',String(i.runs||1))+el('td','',fmt(i.last)))}).join('');
+  tb.innerHTML=f.map(function(x){var id=x[0],i=x[1],nt=i.note||'Подписать…';return el('tr','',el('td','',el('code','',id))+el('td','',el('span','class="note" data-id="'+id+'"',nt))+el('td','',(i.geo||'🌍 Неизвестно'))+el('td','',el('span','class="badge"','v'+(i.v||'?')))+el('td','',String(i.runs||1))+el('td','',fmt(i.last)))}).join('');
+  tb.querySelectorAll('.note').forEach(function(sp){sp.onclick=function(){editNote(sp.getAttribute('data-id'))}});
 }
 function renderRooms(){
   var l=cache.active_rooms||[],tb=document.getElementById('rBody');
   if(!l.length){tb.innerHTML=el('tr','',el('td','colspan="4" style="text-align:center;color:var(--m);padding:24px"','Сейчас нет открытых комнат'));return}
-  tb.innerHTML=l.map(function(r){return el('tr','',el('td','',el('code','',r.code))+el('td','',String(r.guests))+el('td','',Math.floor(r.uptime_sec/60)+' мин '+(r.uptime_sec%60)+' сек')+el('td','',el('button','class="btn btn-d" onclick="clsRoom(\''+r.code+'\')"','Закрыть')))}).join('');
+  tb.innerHTML=l.map(function(r){return el('tr','',el('td','',el('code','',r.code))+el('td','',String(r.guests))+el('td','',Math.floor(r.uptime_sec/60)+' мин '+(r.uptime_sec%60)+' сек')+el('td','',el('button','class="btn btn-d" data-code="'+r.code+'"','Закрыть')))}).join('');
+  tb.querySelectorAll('button').forEach(function(bt){bt.onclick=function(){clsRoom(bt.getAttribute('data-code'))}});
 }
 async function fetchStats(){
   try{
