@@ -225,12 +225,12 @@ async function doLogin(){
   try{
     var r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user:u,pass:p})});
     var d=await r.json();
-    if(d.ok){err.textContent='';auth={u:u,p:p};localStorage.setItem('hu',u);localStorage.setItem('hp',p);document.getElementById('lockScr').style.display='none';document.getElementById('admBadge').textContent=u+' · '+d.role;fetchStats();setRef(10000)}
+    if(d.ok){err.textContent='';auth={u:u,p:p};localStorage.setItem('hu',u);localStorage.setItem('hp',p);document.getElementById('lockScr').style.display='none';document.getElementById('admBadge').textContent=u+' · '+d.role;fetchStats();setRef(localStorage.getItem('hiv')!==null?Number(localStorage.getItem('hiv')):10000)}
     else{err.textContent=d.error||'Неверный логин или пароль'}
   }catch(e){err.textContent='Ошибка соединения: '+e}
 }
 function logout(){localStorage.removeItem('hu');localStorage.removeItem('hp');location.reload()}
-function openTab(n,b){document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('active')});document.querySelectorAll('.nav').forEach(function(x){x.classList.remove('active')});document.getElementById('tab-'+n).classList.add('active');b.classList.add('active');document.getElementById('pageTitle').textContent=titles[n]}
+function openTab(n,b){document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('active')});document.querySelectorAll('.nav').forEach(function(x){x.classList.remove('active')});document.getElementById('tab-'+n).classList.add('active');if(b)b.classList.add('active');document.getElementById('pageTitle').textContent=titles[n];location.hash=n}
 function fmt(ts){return ts?new Date(ts*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'—'}
 function renderBars(){
   var list=cache.timeline||[],box=document.getElementById('chartBars');
@@ -283,12 +283,12 @@ async function fetchStats(){
   }catch(e){console.error(e)}
 }
 async function editNote(id){var cur=(cache.devices[id]&&cache.devices[id].note)||'';var v=prompt('Заметка для '+id+':',cur);if(v!==null){await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'set_note',id:id,note:v})});fetchStats()}}
-function setRef(ms){if(tm)clearInterval(tm);var v=Number(ms);document.getElementById('ivLbl').textContent=v?(v/1000)+'с':'пауза';if(v>0)tm=setInterval(fetchStats,v)}
+function setRef(ms){if(tm)clearInterval(tm);var v=Number(ms);localStorage.setItem('hiv',String(v));document.getElementById('ivLbl').textContent=v?(v/1000)+'с':'пауза';var sel=document.querySelector('select');if(sel)sel.value=String(v);if(v>0)tm=setInterval(fetchStats,v)}
 async function clrTests(){await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'clear_tests'})});fetchStats()}
 async function clsRoom(code){await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'close_room',code:code})});fetchStats()}
 function expJson(){var b=new Blob([JSON.stringify(cache.devices||{},null,2)],{type:'application/json'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='harmony-users-backup.json';a.click()}
 function impJson(inp){var f=inp.files[0];if(!f)return;var rd=new FileReader();rd.onload=async function(){try{var obj=JSON.parse(rd.result);await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'import_json',devices:obj})});fetchStats()}catch(e){alert('Неверный JSON')}};rd.readAsText(f)}
-if(auth.u&&auth.p){document.getElementById('lockScr').style.display='none';document.getElementById('admBadge').textContent=auth.u;fetchStats();setRef(10000)}
+var savedIv=localStorage.getItem('hiv');var initIv=savedIv!==null?Number(savedIv):10000;var hTab=(location.hash||'').replace('#','');if(['overview','geo','rooms','settings'].indexOf(hTab)!==-1){var nb=document.querySelector('.nav[onclick*="'+hTab+'"]');openTab(hTab,nb)}if(auth.u&&auth.p){document.getElementById('lockScr').style.display='none';document.getElementById('admBadge').textContent=auth.u;fetchStats();setRef(initIv)}
 """
 
     lock = t("div", 'class="lock" id="lockScr"', t("div", 'class="lbox"',
