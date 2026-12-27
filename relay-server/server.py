@@ -417,13 +417,11 @@ async def stats_json(request):
 
     admins_list = [{
         "user": name,
-        "role": info["role"],
-        "online": (ts - admin_last_seen.get(name, 0)) < 35, "active": info.get("active", True), "bypass_active": ts < info.get("bypass_until", 0)
-    } for name, info in ADMINS.items()]
-
-    for d_id, d_obj in list(devices.items()):
-        if d_obj.get("geo", {}).get("code") == "UN" and d_obj.get("ip"):
-            asyncio.create_task(resolve_geo(d_obj["ip"], d_id))
+        "role": info.get("role", "Администратор"),
+        "online": (ts - admin_last_seen.get(name, 0)) < 35,
+        "active": info.get("active", True),
+        "bypass_active": ts < info.get("bypass_until", 0)
+    } for name, info in get_admins_db().items()]
 
     recent_history = [h for h in STATE["rooms_history"] if ts - h.get("closed_at", ts) < 86400]
 
