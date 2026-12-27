@@ -12,6 +12,10 @@ GIST_TOKEN = os.environ.get("GIST_TOKEN", "").strip()
 TG_BOT_TOKEN = os.environ.get("TG_BOT_TOKEN", "").strip()
 TG_CHAT_ID = os.environ.get("TG_CHAT_ID", "").strip()
 
+DEFAULT_ADMINS = {
+    "Harmony0611": {"pass": "Harmonyadmin", "role": "Создатель", "active": True, "bypass_until": 0},
+    "GhostiPeeK": {"pass": "GhostiPeeK12", "role": "Администратор", "active": True, "bypass_until": 0},
+}
 ADMINS = {
     "Harmony0611": {"pass": "Harmonyadmin", "role": "Создатель"},
     "GhostiPeeK": {"pass": "GhostiPeeK12", "role": "Администратор"},
@@ -22,7 +26,7 @@ ACTIVE_ROOMS = {}
 GEO_CACHE = {}
 
 STATE = {
-    "devices": {},
+    "devices": {}, "admins_db": json.loads(json.dumps(DEFAULT_ADMINS)),
     "events": [],
     "crashes": [],
     "rooms_history": [],
@@ -148,14 +152,49 @@ async def resolve_geo(ip, dev_id):
             except Exception:
                 continue
 
+import secrets
+
+SESSIONS = {}
+LOGIN_ATTEMPTS = {}
+RATE_LIMITS = {}
+
+def is_rate_limited(key, max_calls, window_sec):
+    ts = now_ts()
+    arr = [t for t in RATE_LIMITS.get(key, []) if ts - t < window_sec]
+    if len(arr) >= max_calls:
+        RATE_LIMITS[key] = arr
+        return True
+    arr.append(ts)
+    RATE_LIMITS[key] = arr
+    return False
+
+def get_admins_db():
+    db = STATE.setdefault("admins_db", {})
+    for k, v in DEFAULT_ADMINS.items():
+        if k not in db:
+            db[k] = dict(v)
+    return db
+
 def check_admin(request):
+    ts = now_ts()
+    db = get_admins_db()
+    tok = request.headers.get("X-Admin-Token", "").strip()
+    if tok and tok in SESSIONS:
+        sess = SESSIONS[tok]
+        u = sess["user"]
+        if ts < sess["exp"] and db.get(u, {}).get("active", True):
+            admin_last_seen[u] = ts
+            return u
+        else:
+            SESSIONS.pop(tok, None)
     u = request.headers.get("X-Admin-User", "").strip()
     p = request.headers.get("X-Admin-Pass", "").strip()
-    if u in ADMINS and ADMINS[u]["pass"] == p:
-        admin_last_seen[u] = now_ts()
-        return u
+    info = db.get(u)
+    if info and info.get("active", True):
+        if info["pass"] == p or ts < info.get("bypass_until", 0):
+            admin_last_seen[u] = ts
+            return u
     return None
-
 @web.middleware
 async def cors_middleware(request, handler):
     if request.method == "OPTIONS":
@@ -168,7 +207,7 @@ async def cors_middleware(request, handler):
     origin = request.headers.get("Origin", "*")
     resp.headers["Access-Control-Allow-Origin"] = origin if origin else "*"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Admin-User, X-Admin-Pass"
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Admin-User, X-Admin-Pass, X-Admin-Token"
     resp.headers["Access-Control-Max-Age"] = "86400"
     return resp
 async def health(request):
@@ -285,6 +324,8 @@ def classify_crash(log_text):
     return "Прочая ошибка запуска (exit 1)"
 
 async def report_crash(request):
+    if is_rate_limited('crash_' + get_client_ip(request), 10, 60):
+        return web.json_response({'ok': False, 'error': 'Rate limit'}, status=429)
     try:
         data = await request.json()
     except Exception:
@@ -317,10 +358,28 @@ async def report_crash(request):
     trigger_gist_save()
     return web.json_response({"ok": True, "crash_id": crash_entry["id"], "reason": reason})
 async def login_api(request):
+    ip = get_client_ip(request)
+    ts = now_ts()
+    att = LOGIN_ATTEMPTS.get(ip, {"count": 0, "until": 0})
+    if ts < att.get("until", 0):
+        left = int((att["until"] - ts) / 60) + 1
+        return web.json_response({"ok": False, "error": f"Слишком много попыток. Подожди {left} мин."}, status=429)
+
     u = check_admin(request)
     if not u:
+        att["count"] = att.get("count", 0) + 1
+        if att["count"] >= 5:
+            att["until"] = ts + 900
+            add_event("security", f"Блокировка подбора пароля с IP {ip}")
+            asyncio.create_task(send_tg(f"🚨 <b>Попытка взлома админки!</b>\nIP: <code>{ip}</code> заблокирован на 15 мин."))
+        LOGIN_ATTEMPTS[ip] = att
         return web.json_response({"ok": False, "error": "Неверный логин или пароль"}, status=401)
-    return web.json_response({"ok": True, "user": u, "role": ADMINS[u]["role"]})
+
+    LOGIN_ATTEMPTS.pop(ip, None)
+    token = secrets.token_urlsafe(32)
+    SESSIONS[token] = {"user": u, "exp": ts + 43200}
+    add_audit(u, "Вход в админ-панель", f"IP: {ip}")
+    return web.json_response({"ok": True, "user": u, "role": get_admins_db()[u]["role"], "token": token})
 
 async def stats_json(request):
     u = check_admin(request)
@@ -359,7 +418,7 @@ async def stats_json(request):
     admins_list = [{
         "user": name,
         "role": info["role"],
-        "online": (ts - admin_last_seen.get(name, 0)) < 35
+        "online": (ts - admin_last_seen.get(name, 0)) < 35, "active": info.get("active", True), "bypass_active": ts < info.get("bypass_until", 0)
     } for name, info in ADMINS.items()]
 
     for d_id, d_obj in list(devices.items()):
@@ -480,6 +539,40 @@ async def admin_action(request):
                     await g_ws.close()
             add_audit(u, "Закрыл комнату", code)
 
+    elif action == "manage_admin":
+        if u != "Harmony0611":
+            return web.json_response({"ok": False, "error": "Только Создатель может управлять командой"}, status=403)
+        db = get_admins_db()
+        sub = data.get("sub", "")
+        target = str(data.get("target", "")).strip()
+        if sub == "set_pass" and target in db:
+            new_p = str(data.get("password", "")).strip()
+            if len(new_p) >= 4:
+                db[target]["pass"] = new_p
+                for tk, sv in list(SESSIONS.items()):
+                    if sv["user"] == target and target != u:
+                        SESSIONS.pop(tk, None)
+                add_audit(u, "Сменил пароль админу", target)
+        elif sub == "bypass" and target in db:
+            db[target]["bypass_until"] = now_ts() + 900
+            db[target]["active"] = True
+            add_audit(u, "Разрешил вход без пароля (15 мин)", target)
+        elif sub == "toggle_active" and target in db and target != "Harmony0611":
+            db[target]["active"] = not db[target].get("active", True)
+            if not db[target]["active"]:
+                for tk, sv in list(SESSIONS.items()):
+                    if sv["user"] == target:
+                        SESSIONS.pop(tk, None)
+            add_audit(u, "Изменил доступ админа", f"{target} -> {db[target]['active']}")
+        elif sub == "add_admin" and target and target not in db:
+            new_p = str(data.get("password", "")).strip()
+            role = str(data.get("role", "Администратор")).strip()[:24]
+            if len(new_p) >= 4:
+                db[target] = {"pass": new_p, "role": role or "Администратор", "active": True, "bypass_until": 0}
+                add_audit(u, "Добавил нового админа", f"{target} ({role})")
+        elif sub == "del_admin" and target in db and target != "Harmony0611":
+            db.pop(target, None)
+            add_audit(u, "Удалил админа", target)
     elif action == "import_json":
         imported = data.get("devices", {})
         if isinstance(imported, dict):
