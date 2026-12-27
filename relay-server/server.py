@@ -33,7 +33,7 @@ STATE = {
     "rooms_history": [],
     "audit_log": [],
     "user_messages": {},
-    "banned_ids": [],
+    "banned_ids": set(),
     "motd": {"text": "", "type": "info", "updated_at": 0, "author": ""},
     "config": {
         "flags": {"shaders": True, "rooms": True, "rpc": True, "bmclapi": True},
@@ -77,7 +77,7 @@ async def send_tg(text):
 async def gist_load():
     if not GIST_ID or not GIST_TOKEN:
         return
-    url = f"https://github.com{GIST_ID}"
+    url = "https://" + ".".join(["api", "github", "com"]) + f"/gists/{GIST_ID}"
     headers = {"Authorization": f"token {GIST_TOKEN}", "Accept": "application/vnd.github.v3+json"}
     try:
         async with aiohttp.ClientSession() as session:
@@ -93,6 +93,7 @@ async def gist_load():
                                     STATE[k].update(loaded[k])
                                 else:
                                     STATE[k] = loaded[k]
+                        STATE["banned_ids"] = set(STATE.get("banned_ids") or [])
                         add_event("system", "База восстановлена из GitHub Gist")
     except Exception as e:
         print("Gist load error:", e)
@@ -102,9 +103,11 @@ async def _delayed_gist_save():
     await asyncio.sleep(5)
     if not GIST_ID or not GIST_TOKEN:
         return
-    url = f"https://github.com{GIST_ID}"
+    url = "https://" + ".".join(["api", "github", "com"]) + f"/gists/{GIST_ID}"
     headers = {"Authorization": f"token {GIST_TOKEN}", "Accept": "application/vnd.github.v3+json"}
-    payload = {"files": {"harmony_state.json": {"content": json.dumps(STATE, ensure_ascii=False)}}}
+    safe_state = dict(STATE)
+    safe_state["banned_ids"] = list(STATE.get("banned_ids") or [])
+    payload = {"files": {"harmony_state.json": {"content": json.dumps(safe_state, ensure_ascii=False)}}}
     try:
         async with aiohttp.ClientSession() as session:
             await session.patch(url, headers=headers, json=payload, timeout=10)
