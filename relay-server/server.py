@@ -180,7 +180,7 @@ async def get_config(request):
     else:
         pm_obj = None
     is_banned = (dev_id in STATE["banned_ids"]) if dev_id else False
-    ban_detail = STATE["bans_info"].get(dev_id, {"reason": "Нарушение правил проекта", "author": "Администратор", "ts": 0}) if is_banned else None
+    ban_detail = STATE.setdefault("bans_info", {}).get(dev_id, {"reason": "Нарушение правил проекта", "author": "Администратор", "ts": 0}) if is_banned else None
     return web.json_response({
         "ok": True,
         "config": STATE["config"],
@@ -329,13 +329,13 @@ async def player_action(request):
         return web.json_response({"ok": False, "error": "Empty fields"}, status=400)
     ts = now_ts()
     if act == "appeal":
-        for ap in STATE["appeals"]:
+        for ap in STATE.setdefault("appeals", []):
             if ap["id"] == dev_id and ap["status"] == "pending":
                 ap["text"] = text
                 ap["ts"] = ts
                 return web.json_response({"ok": True, "updated": True})
-        b_info = STATE["bans_info"].get(dev_id, {})
-        STATE["appeals"].insert(0, {
+        b_info = STATE.setdefault("bans_info", {}).get(dev_id, {})
+        STATE.setdefault("appeals", []).insert(0, {
             "id": dev_id,
             "nick": nick or STATE["devices"].get(dev_id, {}).get("nick", ""),
             "text": text,
@@ -344,17 +344,17 @@ async def player_action(request):
             "ts": ts,
             "status": "pending"
         })
-        del STATE["appeals"][100:]
+        del STATE.setdefault("appeals", [])[100:]
         add_event("appeal", f"Апелляция от {nick or dev_id[:10]}: {text[:45]}", dev_id)
         return web.json_response({"ok": True})
     elif act == "reply_pm":
-        STATE["user_replies"].insert(0, {
+        STATE.setdefault("user_replies", []).insert(0, {
             "id": dev_id,
             "nick": nick or STATE["devices"].get(dev_id, {}).get("nick", ""),
             "text": text,
             "ts": ts
         })
-        del STATE["user_replies"][100:]
+        del STATE.setdefault("user_replies", [])[100:]
         add_event("reply", f"Ответ игрока {nick or dev_id[:10]}: {text[:45]}", dev_id)
         return web.json_response({"ok": True})
     return web.json_response({"ok": False, "error": "Unknown action"}, status=400)
@@ -541,7 +541,7 @@ async def admin_action(request):
         reason = str(data.get("reason", "")).strip()[:200] or "Нарушение правил проекта"
         if dev_id:
             STATE["banned_ids"].add(dev_id)
-            STATE["bans_info"][dev_id] = {"reason": reason, "author": u, "ts": now_ts()}
+            STATE.setdefault("bans_info", {})[dev_id] = {"reason": reason, "author": u, "ts": now_ts()}
             add_audit(u, "Забанил ID", f"{dev_id[:10]}: {reason}")
             add_event("mod", f"Бан {dev_id[:10]} ({u}): {reason[:40]}", dev_id)
 
@@ -549,8 +549,8 @@ async def admin_action(request):
         dev_id = str(data.get("id", "")).strip()
         if dev_id:
             STATE["banned_ids"].discard(dev_id)
-            STATE["bans_info"].pop(dev_id, None)
-            for ap in STATE["appeals"]:
+            STATE.setdefault("bans_info", {}).pop(dev_id, None)
+            for ap in STATE.setdefault("appeals", []):
                 if ap["id"] == dev_id and ap["status"] == "pending":
                     ap["status"] = "approved"
             add_audit(u, "Разбанил ID", dev_id)
@@ -559,13 +559,13 @@ async def admin_action(request):
     elif action == "resolve_appeal":
         dev_id = str(data.get("id", "")).strip()
         decision = str(data.get("decision", "rejected")).strip()
-        for ap in STATE["appeals"]:
+        for ap in STATE.setdefault("appeals", []):
             if ap["id"] == dev_id and ap["status"] == "pending":
                 ap["status"] = decision
                 ap["resolved_by"] = u
         if decision == "approved" and dev_id:
             STATE["banned_ids"].discard(dev_id)
-            STATE["bans_info"].pop(dev_id, None)
+            STATE.setdefault("bans_info", {}).pop(dev_id, None)
             add_audit(u, "Одобрил апелляцию и разбанил", dev_id)
             add_event("appeal", f"Апелляция {dev_id[:10]} одобрена ({u})", dev_id)
         else:
