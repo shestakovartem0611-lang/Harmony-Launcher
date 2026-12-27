@@ -1,62 +1,117 @@
-import base64
-import asyncio, os, time
-from pathlib import Path
+import asyncio, base64, datetime, os, time
+import aiohttp
 from aiohttp import web, WSMsgType
 
-hosts = {}
-room_created = {}
-room_guests = {}
-devices = {}
-HTML_TEXT = base64.b64decode('PCFkb2N0eXBlIGh0bWw+PGh0bWwgbGFuZz0icnUiPjxoZWFkPjxtZXRhIGNoYXJzZXQ9InV0Zi04Ij48bWV0YSBuYW1lPSJ2aWV3cG9ydCIgY29udGVudD0id2lkdGg9ZGV2aWNlLXdpZHRoLGluaXRpYWwtc2NhbGU9MSI+PHRpdGxlPuKcpiBIYXJtb255IENvbnRyb2w8L3RpdGxlPgo8c3R5bGU+Cjpyb290ey0tYmc6IzA3MGIxMjstLWdsOnJnYmEoMTYsMjQsMzgsLjc0KTstLWdsMjpyZ2JhKDIyLDMzLDUyLC41OCk7LS1iOnJnYmEoMjU1LDI1NSwyNTUsLjA4KTstLWJoOnJnYmEoNTYsMTg5LDI0OCwuMzUpOy0tdDojZWFmNmY2Oy0tbTojODM5YmIwOy0tYTojMzhiZGY4Oy0tb2s6IzM0ZDM5OTstLWQ6I2Y4NzE3MX0KKntib3gtc2l6aW5nOmJvcmRlci1ib3g7bWFyZ2luOjA7cGFkZGluZzowfQpib2R5e2JhY2tncm91bmQ6cmFkaWFsLWdyYWRpZW50KGNpcmNsZSBhdCAxMiUgMTAlLHJnYmEoNTYsMTg5LDI0OCwuMTQpLHRyYW5zcGFyZW50IDM4JSkscmFkaWFsLWdyYWRpZW50KGNpcmNsZSBhdCA4OCUgODUlLHJnYmEoNDUsMjEyLDE5MSwuMTApLHRyYW5zcGFyZW50IDQyJSksdmFyKC0tYmcpO2NvbG9yOnZhcigtLXQpO2ZvbnQtZmFtaWx5Oi1hcHBsZS1zeXN0ZW0sQmxpbmtNYWNTeXN0ZW1Gb250LCdTZWdvZSBVSScsUm9ib3RvLHNhbnMtc2VyaWY7bWluLWhlaWdodDoxMDB2aDtkaXNwbGF5OmZsZXh9Ci5zaWRle3dpZHRoOjI0NXB4O2JhY2tncm91bmQ6cmdiYSgxMSwxNywyOCwuODYpO2JhY2tkcm9wLWZpbHRlcjpibHVyKDIycHgpO2JvcmRlci1yaWdodDoxcHggc29saWQgdmFyKC0tYik7cGFkZGluZzoyMHB4IDE0cHg7ZGlzcGxheTpmbGV4O2ZsZXgtZGlyZWN0aW9uOmNvbHVtbjtnYXA6NnB4O2ZsZXgtc2hyaW5rOjB9Ci5icmFuZHtkaXNwbGF5OmZsZXg7YWxpZ24taXRlbXM6Y2VudGVyO2dhcDoxMHB4O3BhZGRpbmc6NHB4IDEwcHggMTZweDtib3JkZXItYm90dG9tOjFweCBzb2xpZCB2YXIoLS1iKTttYXJnaW4tYm90dG9tOjhweH0KLnN0YXJ7d2lkdGg6MzRweDtoZWlnaHQ6MzRweDtib3JkZXItcmFkaXVzOjExcHg7YmFja2dyb3VuZDpsaW5lYXItZ3JhZGllbnQoMTM1ZGVnLHJnYmEoNTYsMTg5LDI0OCwuMjUpLHJnYmEoNDUsMjEyLDE5MSwuMikpO2JvcmRlcjoxcHggc29saWQgdmFyKC0tYmgpO2Rpc3BsYXk6Z3JpZDtwbGFjZS1pdGVtczpjZW50ZXI7Y29sb3I6IzdkZDNmYztmb250LXNpemU6MThweH0KLmJyYW5kIGgxe2ZvbnQtc2l6ZToxNnB4O2ZvbnQtd2VpZ2h0OjcwMH0uYnJhbmQgc21hbGx7ZGlzcGxheTpibG9jaztmb250LXNpemU6MTFweDtjb2xvcjp2YXIoLS1tKX0KLm5hdntkaXNwbGF5OmZsZXg7YWxpZ24taXRlbXM6Y2VudGVyO2dhcDoxMHB4O3dpZHRoOjEwMCU7cGFkZGluZzoxMXB4IDE0cHg7Ym9yZGVyLXJhZGl1czoxMnB4O2JvcmRlcjoxcHggc29saWQgdHJhbnNwYXJlbnQ7YmFja2dyb3VuZDp0cmFuc3BhcmVudDtjb2xvcjp2YXIoLS1tKTtmb250LXNpemU6MTRweDtjdXJzb3I6cG9pbnRlcjt0ZXh0LWFsaWduOmxlZnR9Ci5uYXY6aG92ZXJ7YmFja2dyb3VuZDpyZ2JhKDI1NSwyNTUsMjU1LC4wNCk7Y29sb3I6dmFyKC0tdCl9Lm5hdi5hY3RpdmV7YmFja2dyb3VuZDpsaW5lYXItZ3JhZGllbnQoMTM1ZGVnLHJnYmEoNTYsMTg5LDI0OCwuMTYpLHJnYmEoNDUsMjEyLDE5MSwuMTApKTtib3JkZXItY29sb3I6dmFyKC0tYmgpO2NvbG9yOiNmZmZ9Ci5uYXYgc3Bhbnt3aWR0aDoxOHB4O3RleHQtYWxpZ246Y2VudGVyO2NvbG9yOnZhcigtLWEpfQouZm9vdHttYXJnaW4tdG9wOmF1dG87cGFkZGluZzoxMnB4IDE0cHg7Ym9yZGVyLXJhZGl1czoxMnB4O2JhY2tncm91bmQ6dmFyKC0tZ2wyKTtib3JkZXI6MXB4IHNvbGlkIHZhcigtLWIpO2ZvbnQtc2l6ZToxMnB4O2NvbG9yOnZhcigtLW0pfQouZG90e2Rpc3BsYXk6aW5saW5lLWJsb2NrO3dpZHRoOjhweDtoZWlnaHQ6OHB4O2JvcmRlci1yYWRpdXM6NTAlO2JhY2tncm91bmQ6dmFyKC0tb2spO21hcmdpbi1yaWdodDo2cHg7Ym94LXNoYWRvdzowIDAgOHB4IHZhcigtLW9rKX0KLm1haW57ZmxleDoxO3BhZGRpbmc6MjZweCAzMHB4O21heC13aWR0aDoxMTYwcHg7b3ZlcmZsb3cteTphdXRvfQoudG9we2Rpc3BsYXk6ZmxleDthbGlnbi1pdGVtczpjZW50ZXI7anVzdGlmeS1jb250ZW50OnNwYWNlLWJldHdlZW47bWFyZ2luLWJvdHRvbToyMnB4O2dhcDoxMnB4O2ZsZXgtd3JhcDp3cmFwfQoudG9wIGgye2ZvbnQtc2l6ZToyMXB4O2ZvbnQtd2VpZ2h0OjcwMH0udG9wIHB7Zm9udC1zaXplOjEzcHg7Y29sb3I6dmFyKC0tbSk7bWFyZ2luLXRvcDoycHh9Ci5waWxse3BhZGRpbmc6N3B4IDE0cHg7Ym9yZGVyLXJhZGl1czo5OTlweDtiYWNrZ3JvdW5kOnZhcigtLWdsKTtib3JkZXI6MXB4IHNvbGlkIHZhcigtLWIpO2ZvbnQtc2l6ZToxMnB4O2NvbG9yOnZhcigtLW0pfQouZ3JpZHtkaXNwbGF5OmdyaWQ7Z3JpZC10ZW1wbGF0ZS1jb2x1bW5zOnJlcGVhdCg0LDFmcik7Z2FwOjE0cHg7bWFyZ2luLWJvdHRvbToyMHB4fQouY2FyZHtiYWNrZ3JvdW5kOnZhcigtLWdsKTtiYWNrZHJvcC1maWx0ZXI6Ymx1cigxOHB4KTtib3JkZXI6MXB4IHNvbGlkIHZhcigtLWIpO2JvcmRlci1yYWRpdXM6MTZweDtwYWRkaW5nOjE4cHh9Ci5jYXJkIHNtYWxse2Rpc3BsYXk6YmxvY2s7Zm9udC1zaXplOjExcHg7dGV4dC10cmFuc2Zvcm06dXBwZXJjYXNlO2NvbG9yOnZhcigtLW0pO21hcmdpbi1ib3R0b206OHB4fQouY2FyZCBie2ZvbnQtc2l6ZToyOXB4O2ZvbnQtd2VpZ2h0OjcwMDtiYWNrZ3JvdW5kOmxpbmVhci1ncmFkaWVudCgxMzVkZWcsI2ZmZiwjN2RkM2ZjKTstd2Via2l0LWJhY2tncm91bmQtY2xpcDp0ZXh0Oy13ZWJraXQtdGV4dC1maWxsLWNvbG9yOnRyYW5zcGFyZW50fQoucGFuZWx7YmFja2dyb3VuZDp2YXIoLS1nbCk7YmFja2Ryb3AtZmlsdGVyOmJsdXIoMThweCk7Ym9yZGVyOjFweCBzb2xpZCB2YXIoLS1iKTtib3JkZXItcmFkaXVzOjE2cHg7b3ZlcmZsb3c6aGlkZGVuO21hcmdpbi1ib3R0b206MThweH0KLnBoZWFke3BhZGRpbmc6MTVweCAxOHB4O2JvcmRlci1ib3R0b206MXB4IHNvbGlkIHZhcigtLWIpO2Rpc3BsYXk6ZmxleDthbGlnbi1pdGVtczpjZW50ZXI7anVzdGlmeS1jb250ZW50OnNwYWNlLWJldHdlZW47Z2FwOjEycHg7ZmxleC13cmFwOndyYXB9Ci5pbnAsc2VsZWN0e2JhY2tncm91bmQ6cmdiYSg4LDEzLDIyLC43OCk7Ym9yZGVyOjFweCBzb2xpZCB2YXIoLS1iKTtjb2xvcjp2YXIoLS10KTtwYWRkaW5nOjhweCAxMnB4O2JvcmRlci1yYWRpdXM6MTBweDtmb250LXNpemU6MTNweDtvdXRsaW5lOm5vbmV9Ci5idG57YmFja2dyb3VuZDpsaW5lYXItZ3JhZGllbnQoMTM1ZGVnLHJnYmEoNTYsMTg5LDI0OCwuMjIpLHJnYmEoNDUsMjEyLDE5MSwuMTgpKTtib3JkZXI6MXB4IHNvbGlkIHZhcigtLWJoKTtjb2xvcjojZTBmN2ZmO3BhZGRpbmc6OHB4IDE0cHg7Ym9yZGVyLXJhZGl1czoxMHB4O2ZvbnQtc2l6ZToxM3B4O2N1cnNvcjpwb2ludGVyfQouYnRuLWR7YmFja2dyb3VuZDpyZ2JhKDI0OCwxMTMsMTEzLC4xNCk7Ym9yZGVyLWNvbG9yOnJnYmEoMjQ4LDExMywxMTMsLjM1KTtjb2xvcjojZmVjYWNhfQp0YWJsZXt3aWR0aDoxMDAlO2JvcmRlci1jb2xsYXBzZTpjb2xsYXBzZTtmb250LXNpemU6MTMuNXB4fQp0aHt0ZXh0LWFsaWduOmxlZnQ7cGFkZGluZzoxMnB4IDE4cHg7YmFja2dyb3VuZDpyZ2JhKDI1NSwyNTUsMjU1LC4wMik7Y29sb3I6dmFyKC0tbSk7Ym9yZGVyLWJvdHRvbToxcHggc29saWQgdmFyKC0tYil9CnRke3BhZGRpbmc6MTJweCAxOHB4O2JvcmRlci1ib3R0b206MXB4IHNvbGlkIHJnYmEoMjU1LDI1NSwyNTUsLjA0KX0KY29kZXtiYWNrZ3JvdW5kOnJnYmEoNTYsMTg5LDI0OCwuMTIpO2NvbG9yOiM3ZGQzZmM7cGFkZGluZzozcHggOHB4O2JvcmRlci1yYWRpdXM6N3B4O2ZvbnQtZmFtaWx5OkNvbnNvbGFzLG1vbm9zcGFjZX0KLmJhZGdle2JhY2tncm91bmQ6cmdiYSg0NSwyMTIsMTkxLC4xNCk7Y29sb3I6Izk5ZjZlNDtib3JkZXI6MXB4IHNvbGlkIHJnYmEoNDUsMjEyLDE5MSwuMjgpO3BhZGRpbmc6M3B4IDlweDtib3JkZXItcmFkaXVzOjk5OXB4O2ZvbnQtc2l6ZToxMnB4fQoudGFie2Rpc3BsYXk6bm9uZX0udGFiLmFjdGl2ZXtkaXNwbGF5OmJsb2NrfQouc3Jvd3tkaXNwbGF5OmZsZXg7YWxpZ24taXRlbXM6Y2VudGVyO2p1c3RpZnktY29udGVudDpzcGFjZS1iZXR3ZWVuO3BhZGRpbmc6MTVweCAxOHB4O2JvcmRlci1ib3R0b206MXB4IHNvbGlkIHJnYmEoMjU1LDI1NSwyNTUsLjA1KTtnYXA6MTZweH0KLnNyb3cgcHtmb250LXNpemU6MTIuNXB4O2NvbG9yOnZhcigtLW0pO21hcmdpbi10b3A6M3B4fQo8L3N0eWxlPjwvaGVhZD48Ym9keT4KPGFzaWRlIGNsYXNzPSJzaWRlIj4KICA8ZGl2IGNsYXNzPSJicmFuZCI+PGRpdiBjbGFzcz0ic3RhciI+4pymPC9kaXY+PGRpdj48aDE+SGFybW9ueSBDb250cm9sPC9oMT48c21hbGw+0JzQvtGB0YIgNDQzINC4INCQ0L3QsNC70LjRgtC40LrQsDwvc21hbGw+PC9kaXY+PC9kaXY+CiAgPGJ1dHRvbiBjbGFzcz0ibmF2IGFjdGl2ZSIgb25jbGljaz0ib3BlblRhYignb3ZlcnZpZXcnLHRoaXMpIj48c3Bhbj7il4g8L3NwYW4+0J7QsdC30L7RgCDQuCDQuNCz0YDQvtC60Lg8L2J1dHRvbj4KICA8YnV0dG9uIGNsYXNzPSJuYXYiIG9uY2xpY2s9Im9wZW5UYWIoJ3Jvb21zJyx0aGlzKSI+PHNwYW4+4oyBPC9zcGFuPtCQ0LrRgtC40LLQvdGL0LUg0LrQvtC80L3QsNGC0Ys8L2J1dHRvbj4KICA8YnV0dG9uIGNsYXNzPSJuYXYiIG9uY2xpY2s9Im9wZW5UYWIoJ3NldHRpbmdzJyx0aGlzKSI+PHNwYW4+4pqZPC9zcGFuPtCd0LDRgdGC0YDQvtC50LrQuDwvYnV0dG9uPgogIDxkaXYgY2xhc3M9ImZvb3QiPjxkaXY+PHNwYW4gY2xhc3M9ImRvdCI+PC9zcGFuPtCh0LXRgNCy0LXRgCA0NDMg0LDQutGC0LjQstC10L08L2Rpdj48ZGl2IHN0eWxlPSJtYXJnaW4tdG9wOjZweDtmb250LXNpemU6MTFweCIgaWQ9Imxhc3RTeW5jIj7QodC40L3RhdGA0L7QvdC40LfQsNGG0LjRj+KApjwvZGl2PjwvZGl2Pgo8L2FzaWRlPgo8bWFpbiBjbGFzcz0ibWFpbiI+CiAgPGRpdiBjbGFzcz0idG9wIj48ZGl2PjxoMiBpZD0icGFnZVRpdGxlIj7QntCx0LfQvtGAINC4INCw0L3QsNC70LjRgtC40LrQsCDRg9GB0YLQsNC90L7QstC+0Lo8L2gyPjxwPtCj0L3QuNC60LDQu9GM0L3Ri9C1INGD0YHRgtGA0L7QudGB0YLQstCwLCDQstC10YDRgdC40Lgg0Lgg0LbQuNCy0YvQtSDQutC+0LzQvdCw0YLRiyBIYXJtb255PC9wPjwvZGl2PjxkaXYgY2xhc3M9InBpbGwiPjxzcGFuIGNsYXNzPSJkb3QiPjwvc3Bhbj7QkNCy0YLQvtC+0LHQvdC+0LLQu9C10L3QuNC1OiA8YiBpZD0iaXZMYmwiIHN0eWxlPSJjb2xvcjojZmZmIj4xMNGBPC9iPjwvZGl2PjwvZGl2PgogIDxzZWN0aW9uIGlkPSJ0YWItb3ZlcnZpZXciIGNsYXNzPSJ0YWIgYWN0aXZlIj4KICAgIDxkaXYgY2xhc3M9ImdyaWQiPjxkaXYgY2xhc3M9ImNhcmQiPjxzbWFsbD7QktGB0LXQs9C+INGB0LrQsNGH0LDQu9C4IChJRCk8L3NtYWxsPjxiIGlkPSJzdFVzZXJzIj4wPC9iPjwvZGl2PjxkaXYgY2xhc3M9ImNhcmQiPjxzbWFsbD7QkNC60YLQuNCy0L3RiyDQt9CwIDI00Yc8L3NtYWxsPjxiIGlkPSJzdDI0aCI+MDwvYj48L2Rpdj48ZGl2IGNsYXNzPSJjYXJkIj48c21hbGw+0JDQutGC0LjQstC90YvRhSDQutC+0LzQvdCw0YI8L3NtYWxsPjxiIGlkPSJzdFJvb21zIj4wPC9iPjwvZGl2PjxkaXYgY2xhc3M9ImNhcmQiPjxzbWFsbD7QktGB0LXQs9C+INC30LDQv9GD0YHQutC+0LI8L3NtYWxsPjxiIGlkPSJzdFJ1bnMiPjA8L2I+PC9kaXY+PC9kaXY+CiAgICA8ZGl2IGNsYXNzPSJwYW5lbCI+PGRpdiBjbGFzcz0icGhlYWQiPjxoMz7Qo9C90LjQutCw0LvRjNC90YvQtSDRg9GB0YLRgNC+0LnRgdGC0LLQsDwvaDM+PGlucHV0IGNsYXNzPSJpbnAiIGlkPSJxSW5wIiBwbGFjZWhvbGRlcj0i0J/QvtC40YHQuiDQv9C+IElEINC40LvQuCDQstC10YDRgdC40LjigKYiIG9uaW5wdXQ9InJlbmRlclVzZXJzKCkiPjwvZGl2Pjx0YWJsZT48dGhlYWQ+PHRyPjx0aD5JRCDRg9GB0YLRgNC+0LnRgdGC0LLQsDwvdGg+PHRoPtCS0LXRgNGB0LjRjzwvdGg+PHRoPtCX0LDQv9GD0YHQutC+0LI8L3RoPjx0aD7Qn9C10YDQstGL0Lkg0LLRhdC+0LQ8L3RoPjx0aD7Qn9C+0YHQu9C10LTQvdC40Lkg0LLRhdC+0LQ8L3RoPjwvdHI+PC90aGVhZD48dGJvZHkgaWQ9InVCb2R5Ij48L3Rib2R5PjwvdGFibGU+PC9kaXY+CiAgPC9zZWN0aW9uPgogIDxzZWN0aW9uIGlkPSJ0YWItcm9vbXMiIGNsYXNzPSJ0YWIiPjxkaXYgY2xhc3M9InBhbmVsIj48ZGl2IGNsYXNzPSJwaGVhZCI+PGgzPtCW0LjQstGL0LUg0LrQvtC80L3QsNGC0YsgSGFybW9ueSAoNDQzKTwvaDM+PGJ1dHRvbiBjbGFzcz0iYnRuIiBvbmNsaWNrPSJmZXRjaFN0YXRzKCkiPtCe0LHQvdC+0LLQuNGC0Yw8L2J1dHRvbj48L2Rpdj48dGFibGU+PHRoZWFkPjx0cj48dGg+0JrQvtC0INC60L7QvNC90LDRgtGLPC90aD48dGg+0JTRgNGD0LfQtdC5PC90aD48dGg+0JLRgNC10LzRjyDRgNCw0LHQvtGC0Ys8L3RoPjx0aD7QlNC10LnRgdGC0LLQuNC1PC90aD48L3RyPjwvdGhlYWQ+PHRib2R5IGlkPSJyQm9keSI+PC90Ym9keT48L3RhYmxlPjwvZGl2Pjwvc2VjdGlvbj4KICA8c2VjdGlvbiBpZD0idGFiLXNldHRpbmdzIiBjbGFzcz0idGFiIj48ZGl2IGNsYXNzPSJwYW5lbCI+PGRpdiBjbGFzcz0icGhlYWQiPjxoMz7QndCw0YHRgtGA0L7QudC60Lgg0L/QsNC90LXQu9C4PC9oMz48L2Rpdj4KICAgIDxkaXYgY2xhc3M9InNyb3ciPjxkaXY+PGI+0JjQvdGC0LXRgNCy0LDQuyDQsNCy0YLQvtC+0LHQvdC+0LLQu9C10L3QuNGPPC9iPjxwPtCn0LDRgdGC0L7RgtCwINC+0L/RgNC+0YHQsCDRgdC10YDQstC10YDQsCBSZW5kZXI8L3A+PC9kaXY+PHNlbGVjdCBvbmNoYW5nZT0ic2V0UmVmKHRoaXMudmFsdWUpIj48b3B0aW9uIHZhbHVlPSI1MDAwIj41INGB0LXQujwvb3B0aW9uPjxvcHRpb24gdmFsdWU9IjEwMDAwIiBzZWxlY3RlZD4xMCDRgdC10Lo8L29wdGlvbj48b3B0aW9uIHZhbHVlPSIzMDAwMCI+MzAg0YHQtdC6PC9vcHRpb24+PG9wdGlvbiB2YWx1ZT0iMCI+0J/QsNGD0LfQsDwvb3B0aW9uPjwvc2VsZWN0PjwvZGl2PgogICAgPGRpdiBjbGFzcz0ic3JvdyI+PGRpdj48Yj7QrdC60YHQv9C+0YDRgiDQsdCw0LfRiyAoSlNPTik8L2I+PHA+0KHQutCw0YfQsNGC0Ywg0YHQv9C40YHQvtC6INCy0YHQtdGFIElEINC4INC30LDQv9GD0YHQutC+0LI8L3A+PC9kaXY+PGJ1dHRvbiBjbGFzcz0iYnRuIiBvbmNsaWNrPSJleHBKc29uKCkiPtCh0LrQsNGH0LDRgtGMIEpTT048L2J1dHRvbj48L2Rpdj4KICAgIDxkaXYgY2xhc3M9InNyb3ciPjxkaXY+PGI+0J7Rh9C40YHRgtC40YLRjCDRgtC10YHRgtGLIChURVNULS4uLik8L2I+PHA+0KPQtNCw0LvQuNGC0Ywg0L/RgNC+0LLQtdGA0L7Rh9C90YvQtSDQt9Cw0L/QuNGB0Lg8L3A+PC9kaXY+PGJ1dHRvbiBjbGFzcz0iYnRuIGJ0bi1kIiBvbmNsaWNrPSJjbHJUZXN0cygpIj7QntGH0LjRgdGC0LjRgtGMPC9idXR0b24+PC9kaXY+CiAgPC9kaXY+PC9zZWN0aW9uPgo8L21haW4+CjxzY3JpcHQ+CnZhciBjYWNoZT17ZGV2aWNlczp7fSxhY3RpdmVfcm9vbXM6W119LHRtPW51bGw7CnZhciB0aXRsZXM9e292ZXJ2aWV3OifQntCx0LfQvtGAINC4INCw0L3QsNC70LjRgtC40LrQsCDRg9GB0YLQsNC90L7QstC+0LonLHJvb21zOifQkNC60YLQuNCy0L3Ri9C1INC60L7QvNC90LDRgtGLINGH0LXRgNC10Lcg0LzQvtGB0YIgSGFybW9ueScsc2V0dGluZ3M6J9Cd0LDRgdGC0YDQvtC50LrQuCDQstC10LEt0L/QsNC90LXQu9C4J307CmZ1bmN0aW9uIG9wZW5UYWIobixiKXtkb2N1bWVudC5xdWVyeVNlbGVjdG9yQWxsKCcudGFiJykuZm9yRWFjaChmdW5jdGlvbih4KXt4LmNsYXNzTGlzdC5yZW1vdmUoJ2FjdGl2ZScpfSk7ZG9jdW1lbnQucXVlcnlTZWxlY3RvckFsbCgnLm5hdicpLmZvckVhY2goZnVuY3Rpb24oeCl7eC5jbGFzc0xpc3QucmVtb3ZlKCdhY3RpdmUnKX0pO2RvY3VtZW50LmdldEVsZW1lbnRCeUlkKCd0YWItJytuKS5jbGFzc0xpc3QuYWRkKCdhY3RpdmUnKTtiLmNsYXNzTGlzdC5hZGQoJ2FjdGl2ZScpO2RvY3VtZW50LmdldEVsZW1lbnRCeUlkKCdwYWdlVGl0bGUnKS50ZXh0Q29udGVudD10aXRsZXNbbl19CmZ1bmN0aW9uIGZtdCh0cyl7cmV0dXJuIHRzP25ldyBEYXRlKHRzKjEwMDApLnRvTG9jYWxlU3RyaW5nKCdydS1SVScse2RheTonMi1kaWdpdCcsbW9udGg6JzItZGlnaXQnLHllYXI6J251bWVyaWMnLGhvdXI6JzItZGlnaXQnLG1pbnV0ZTonMi1kaWdpdCd9KTon4oCUJ30KZnVuY3Rpb24gcmVuZGVyVXNlcnMoKXsKICB2YXIgcT0oZG9jdW1lbnQuZ2V0RWxlbWVudEJ5SWQoJ3FJbnAnKS52YWx1ZXx8JycpLnRyaW0oKS50b0xvd2VyQ2FzZSgpOwogIHZhciBhcnI9T2JqZWN0LmVudHJpZXMoY2FjaGUuZGV2aWNlc3x8e30pLnNvcnQoZnVuY3Rpb24oYSxiKXtyZXR1cm4gKGJbMV0ubGFzdHx8MCktKGFbMV0ubGFzdHx8MCl9KTsKICB2YXIgZj1xP2Fyci5maWx0ZXIoZnVuY3Rpb24oeCl7cmV0dXJuIHhbMF0udG9Mb3dlckNhc2UoKS5pbmRleE9mKHEpIT09LTF8fCh4WzFdLnZ8fCcnKS50b0xvd2VyQ2FzZSgpLmluZGV4T2YocSkhPT0tMX0pOmFycjsKICB2YXIgdGI9ZG9jdW1lbnQuZ2V0RWxlbWVudEJ5SWQoJ3VCb2R5Jyk7CiAgaWYoIWYubGVuZ3RoKXt0Yi5pbm5lckhUTUw9Ijx0cj48dGQgY29sc3Bhbj0nNScgc3R5bGU9J3RleHQtYWxpZ246Y2VudGVyO2NvbG9yOnZhcigtLW0pO3BhZGRpbmc6MjRweCc+0J/QvtC60LAg0L3QtdGCINC30LDQv9C40YHQtdC5IOKAlCDQt9Cw0L/Rg9GB0YLQuNGC0LUgSGFybW9ueSBMYXVuY2hlciB2MS4yLjg8L3RkPjwvdHI+IjtyZXR1cm59CiAgdGIuaW5uZXJIVE1MPWYubWFwKGZ1bmN0aW9uKHgpe3ZhciBpZD14WzBdLGk9eFsxXTtyZXR1cm4gIjx0cj48dGQ+PGNvZGU+IitpZCsiPC9jb2RlPjwvdGQ+PHRkPjxzcGFuIGNsYXNzPSdiYWRnZSc+diIrKGkudnx8Jz8nKSsiPC9zcGFuPjwvdGQ+PHRkPiIrKGkucnVuc3x8MSkrIjwvdGQ+PHRkPiIrZm10KGkuZmlyc3QpKyI8L3RkPjx0ZD4iK2ZtdChpLmxhc3QpKyI8L3RkPjwvdHI+In0pLmpvaW4oJycpOwp9CmZ1bmN0aW9uIHJlbmRlclJvb21zKCl7CiAgdmFyIGw9Y2FjaGUuYWN0aXZlX3Jvb21zfHxbXSx0Yj1kb2N1bWVudC5nZXRFbGVtZW50QnlJZCgnckJvZHknKTsKICBpZighbC5sZW5ndGgpe3RiLmlubmVySFRNTD0iPHRyPjx0ZCBjb2xzcGFuPSc0JyBzdHlsZT0ndGV4dC1hbGlnbjpjZW50ZXI7Y29sb3I6dmFyKC0tbSk7cGFkZGluZzoyNHB4Jz7QodC10LnRh9Cw0YEg0L3QtdGCINC+0YLQutGA0YvRgtGL0YUg0LrQvtC80L3QsNGCPC90ZD48L3RyPiI7cmV0dXJufQogIHRiLmlubmVySFRNTD1sLm1hcChmdW5jdGlvbihyKXtyZXR1cm4gIjx0cj48dGQ+PGNvZGU+IityLmNvZGUrIjwvY29kZT48L3RkPjx0ZD4iK3IuZ3Vlc3RzKyI8L3RkPjx0ZD4iK01hdGguZmxvb3Ioci51cHRpbWVfc2VjLzYwKSsiINC80LjQvSAiKyhyLnVwdGltZV9zZWMlNjApKyIg0YHQtdC6PC90ZD48dGQ+PGJ1dHRvbiBjbGFzcz0nYnRuIGJ0bi1kJyBvbmNsaWNrPVwiY2xzUm9vbSgnIityLmNvZGUrIicpXCI+0JfQsNC60YDRi9GC0Yw8L2J1dHRvbj48L3RkPjwvdHI+In0pLmpvaW4oJycpOwp9CmFzeW5jIGZ1bmN0aW9uIGZldGNoU3RhdHMoKXsKICB0cnl7CiAgICB2YXIgcj1hd2FpdCBmZXRjaCgnL3N0YXRzLmpzb24nKTtjYWNoZT1hd2FpdCByLmpzb24oKTsKICAgIGRvY3VtZW50LmdldEVsZW1lbnRCeUlkKCdzdFVzZXJzJykudGV4dENvbnRlbnQ9Y2FjaGUudG90YWxfdW5pcXVlX3VzZXJzfHwwOwogICAgZG9jdW1lbnQuZ2V0RWxlbWVudEJ5SWQoJ3N0MjRoJykudGV4dENvbnRlbnQ9Y2FjaGUuYWN0aXZlX2xhc3RfMjRofHwwOwogICAgZG9jdW1lbnQuZ2V0RWxlbWVudEJ5SWQoJ3N0Um9vbXMnKS50ZXh0Q29udGVudD1jYWNoZS5hY3RpdmVfcm9vbXNfY291bnR8fDA7CiAgICBkb2N1bWVudC5nZXRFbGVtZW50QnlJZCgnc3RSdW5zJykudGV4dENvbnRlbnQ9Y2FjaGUudG90YWxfcnVuc3x8MDsKICAgIGRvY3VtZW50LmdldEVsZW1lbnRCeUlkKCdsYXN0U3luYycpLnRleHRDb250ZW50PSfQntCx0L3QvtCy0LvQtdC90L4g0LIgJytuZXcgRGF0ZSgpLnRvTG9jYWxlVGltZVN0cmluZygncnUtUlUnKTsKICAgIHJlbmRlclVzZXJzKCk7cmVuZGVyUm9vbXMoKTsKICB9Y2F0Y2goZSl7fQp9CmZ1bmN0aW9uIHNldFJlZihtcyl7aWYodG0pY2xlYXJJbnRlcnZhbCh0bSk7dmFyIHY9TnVtYmVyKG1zKTtkb2N1bWVudC5nZXRFbGVtZW50QnlJZCgnaXZMYmwnKS50ZXh0Q29udGVudD12Pyh2LzEwMDApKyfRgSc6J9C/0LDRg9C30LAnO2lmKHY+MCl0bT1zZXRJbnRlcnZhbChmZXRjaFN0YXRzLHYpfQphc3luYyBmdW5jdGlvbiBjbHJUZXN0cygpe2F3YWl0IGZldGNoKCcvYWRtaW4nLHttZXRob2Q6J1BPU1QnLGhlYWRlcnM6eydDb250ZW50LVR5cGUnOidhcHBsaWNhdGlvbi9qc29uJ30sYm9keTpKU09OLnN0cmluZ2lmeSh7YWN0aW9uOidjbGVhcl90ZXN0cyd9KX0pO2ZldGNoU3RhdHMoKX0KYXN5bmMgZnVuY3Rpb24gY2xzUm9vbShjb2RlKXthd2FpdCBmZXRjaCgnL2FkbWluJyx7bWV0aG9kOidQT1NUJyxoZWFkZXJzOnsnQ29udGVudC1UeXBlJzonYXBwbGljYXRpb24vanNvbid9LGJvZHk6SlNPTi5zdHJpbmdpZnkoe2FjdGlvbjonY2xvc2Vfcm9vbScsY29kZTpjb2RlfSl9KTtmZXRjaFN0YXRzKCl9CmZ1bmN0aW9uIGV4cEpzb24oKXt2YXIgYj1uZXcgQmxvYihbSlNPTi5zdHJpbmdpZnkoY2FjaGUsbnVsbCwyKV0se3R5cGU6J2FwcGxpY2F0aW9uL2pzb24nfSk7dmFyIGE9ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnYScpO2EuaHJlZj1VUkwuY3JlYXRlT2JqZWN0VVJMKGIpO2EuZG93bmxvYWQ9J2hhcm1vbnktc3RhdHMuanNvbic7YS5jbGljaygpfQpmZXRjaFN0YXRzKCk7c2V0UmVmKDEwMDAwKTsKPC9zY3JpcHQ+PC9ib2R5PjwvaHRtbD4=').decode('utf-8')
+ADMINS = {
+    "Harmony0611": {"pass": "Harmonyadmin", "role": "Создатель"},
+    "GhostiPeeK": {"pass": "GhostiPeeK12", "role": "Администратор"},
+}
+hosts, room_created, room_guests, devices, ip_geo_cache = {}, {}, {}, {}, {}
+
+async def resolve_geo(ip, dev_id):
+    if not ip or ip.startswith(("127.", "10.", "192.168.")):
+        return
+    if ip in ip_geo_cache:
+        if dev_id in devices:
+            devices[dev_id]["geo"] = ip_geo_cache[ip]
+        return
+    try:
+        async with aiohttp.ClientSession() as s:
+            async with s.get(f"http://ip-api.com{ip}?fields=status,country,countryCode,city", timeout=5) as r:
+                d = await r.json()
+                if d.get("status") == "success":
+                    cc = d.get("countryCode", "")
+                    flag = "".join(chr(127397 + ord(c)) for c in cc.upper()) if len(cc) == 2 else "🌍"
+                    label = f"{flag} {d.get('country', '')}, {d.get('city', '')}".strip(", ")
+                    ip_geo_cache[ip] = label
+                    if dev_id in devices:
+                        devices[dev_id]["geo"] = label
+    except Exception:
+        pass
 
 async def health(r):
     return web.Response(text=f"Harmony Relay OK | Rooms: {len(hosts)} | Installs: {len(devices)}")
 
 async def ping_install(r):
-    dev_id = r.query.get('id', '').strip()[:32]
-    ver = r.query.get('v', 'unknown').strip()[:16]
+    dev_id = r.query.get("id", "").strip()[:32]
+    ver = r.query.get("v", "unknown").strip()[:16]
+    ip = (r.headers.get("X-Forwarded-For", "").split(",")[0].strip() or r.remote or "")
     if dev_id:
         now = int(time.time())
         if dev_id not in devices:
-            devices[dev_id] = {'first': now, 'last': now, 'v': ver, 'runs': 1}
+            devices[dev_id] = {"first": now, "last": now, "v": ver, "runs": 1, "geo": "🌍 Определяется…", "note": ""}
         else:
-            devices[dev_id]['last'] = now
-            devices[dev_id]['v'] = ver
-            devices[dev_id]['runs'] += 1
-    return web.json_response({'ok': True, 'total': len(devices)})
+            devices[dev_id]["last"] = now
+            devices[dev_id]["v"] = ver
+            devices[dev_id]["runs"] = devices[dev_id].get("runs", 0) + 1
+        asyncio.create_task(resolve_geo(ip, dev_id))
+    return web.json_response({"ok": True, "total": len(devices)})
+
+def check_auth(r):
+    u = r.headers.get("X-Admin-User", "")
+    p = r.headers.get("X-Admin-Pass", "")
+    info = ADMINS.get(u)
+    return (u, info) if info and info["pass"] == p else (None, None)
+
+async def login_api(r):
+    data = await r.json()
+    u = (data.get("user") or "").strip()
+    p = (data.get("pass") or "").strip()
+    info = ADMINS.get(u)
+    if info and info["pass"] == p:
+        return web.json_response({"ok": True, "user": u, "role": info["role"]})
+    return web.json_response({"ok": False, "error": "Неверный логин или пароль"}, status=401)
 
 async def stats_json(r):
+    u, _ = check_auth(r)
+    if not u:
+        return web.json_response({"error": "unauthorized"}, status=401)
     now = int(time.time())
-    today = sum(1 for d in devices.values() if now - d['last'] < 86400)
-    total_runs = sum(d.get('runs', 1) for d in devices.values())
-    active_rooms = []
-    for code, ws in list(hosts.items()):
-        if not ws.closed:
-            active_rooms.append({'code': code, 'guests': len(room_guests.get(code, {})), 'uptime_sec': now - room_created.get(code, now)})
+    today = sum(1 for d in devices.values() if now - d["last"] < 86400)
+    total_runs = sum(d.get("runs", 1) for d in devices.values())
+    days_new, days_act = {}, {}
+    for d in devices.values():
+        k1 = datetime.datetime.fromtimestamp(d["first"] + 10800).strftime("%d.%m")
+        k2 = datetime.datetime.fromtimestamp(d["last"] + 10800).strftime("%d.%m")
+        days_new[k1] = days_new.get(k1, 0) + 1
+        days_act[k2] = days_act.get(k2, 0) + 1
+    all_days = sorted(set(list(days_new.keys()) + list(days_act.keys())), key=lambda s: tuple(map(int, reversed(s.split(".")))))
+    timeline = [{"day": d, "new": days_new.get(d, 0), "active": days_act.get(d, 0)} for d in all_days]
+    active_rooms = [{"code": c, "guests": len(room_guests.get(c, {})), "uptime_sec": now - room_created.get(c, now)} for c, w in list(hosts.items()) if not w.closed]
     return web.json_response({
-        'total_unique_users': len(devices),
-        'active_last_24h': today,
-        'active_rooms_count': len(active_rooms),
-        'total_runs': total_runs,
-        'active_rooms': active_rooms,
-        'devices': devices
+        "total_unique_users": len(devices),
+        "active_last_24h": today,
+        "active_rooms_count": len(active_rooms),
+        "total_runs": total_runs,
+        "timeline": timeline,
+        "active_rooms": active_rooms,
+        "devices": devices,
+        "admins": [{"user": k, "role": v["role"]} for k, v in ADMINS.items()],
     })
 
 async def admin_action(r):
+    u, _ = check_auth(r)
+    if not u:
+        return web.json_response({"error": "unauthorized"}, status=401)
     data = await r.json()
-    act = data.get('action')
-    if act == 'clear_tests':
-        for k in [k for k in devices if k.upper().startswith('TEST')]:
+    act = data.get("action")
+    if act == "clear_tests":
+        for k in [k for k in devices if k.upper().startswith("TEST")]:
             devices.pop(k, None)
-    elif act == 'close_room':
-        code = (data.get('code') or '').upper()
+    elif act == "close_room":
+        code = (data.get("code") or "").upper()
         ws = hosts.pop(code, None)
         if ws and not ws.closed:
             await ws.close()
-    return web.json_response({'ok': True})
-
-async def stats_page(r):
-    return web.Response(text=HTML_TEXT, content_type='text/html')
+    elif act == "set_note":
+        did = data.get("id", "")
+        if did in devices:
+            devices[did]["note"] = (data.get("note") or "")[:40]
+    elif act == "import_json":
+        imp = data.get("devices")
+        if isinstance(imp, dict):
+            devices.update(imp)
+    return web.json_response({"ok": True})
 
 async def ws_host(r):
     code = r.match_info['code'].upper()
@@ -99,15 +154,188 @@ async def ws_join(r):
         room_guests.get(code, {}).pop(cid, None)
         if not hws.closed: await hws.send_bytes(cid.to_bytes(2, 'big') + b'\x02')
     return ws
+def build_ui():
+    O, C = chr(60), chr(62)
+    def t(tag, attrs="", inner=""):
+        return f"{O}{tag}{' ' + attrs if attrs else ''}{C}{inner}{O}/{tag}{C}"
+    def v(tag, attrs=""):
+        return f"{O}{tag}{' ' + attrs if attrs else ''}{C}"
 
-app = web.Application()
-app.router.add_get('/', health)
-app.router.add_get('/ping', ping_install)
-app.router.add_get('/stats', stats_page)
-app.router.add_get('/stats.json', stats_json)
-app.router.add_post('/admin', admin_action)
-app.router.add_get('/host/{code}', ws_host)
-app.router.add_get('/join/{code}', ws_join)
-
-if __name__ == '__main__':
-    web.run_app(app, host='0.0.0.0', port=int(os.environ.get('PORT', 8080)))
+    css = (
+        ":root{--bg:#060a10;--gl:rgba(15,23,36,.78);--gl2:rgba(21,32,50,.64);--b:rgba(255,255,255,.08);--bh:rgba(56,189,248,.38);--t:#eaf6f6;--m:#839bb0;--a:#38bdf8;--a2:#2dd4bf;--ok:#34d399;--d:#f87171}"
+        "*{box-sizing:border-box;margin:0;padding:0}"
+        "body{background:radial-gradient(circle at 10% 8%,rgba(56,189,248,.16),transparent 36%),radial-gradient(circle at 90% 90%,rgba(45,212,191,.12),transparent 40%),var(--bg);color:var(--t);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;min-height:100vh;display:flex}"
+        ".lock{position:fixed;inset:0;background:rgba(5,9,15,.94);backdrop-filter:blur(26px);z-index:99;display:grid;place-items:center;padding:16px}"
+        ".lbox{width:100%;max-width:370px;background:var(--gl);border:1px solid var(--bh);border-radius:20px;padding:28px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.65)}"
+        ".lbox .star{margin:0 auto 14px;width:46px;height:46px;font-size:22px}"
+        ".side{width:255px;background:rgba(10,16,26,.88);backdrop-filter:blur(22px);border-right:1px solid var(--b);padding:22px 14px;display:flex;flex-direction:column;gap:6px;flex-shrink:0}"
+        ".brand{display:flex;align-items:center;gap:11px;padding:4px 10px 18px;border-bottom:1px solid var(--b);margin-bottom:10px}"
+        ".star{width:36px;height:36px;border-radius:11px;background:linear-gradient(135deg,rgba(56,189,248,.28),rgba(45,212,191,.22));border:1px solid var(--bh);display:grid;place-items:center;color:#7dd3fc;font-size:18px;box-shadow:0 0 22px rgba(56,189,248,.22)}"
+        ".brand h1{font-size:16px;font-weight:700}.brand small{display:block;font-size:11px;color:var(--m)}"
+        ".nav{display:flex;align-items:center;gap:10px;width:100%;padding:11px 14px;border-radius:12px;border:1px solid transparent;background:transparent;color:var(--m);font-size:14px;font-weight:500;cursor:pointer;transition:.18s;text-align:left}"
+        ".nav:hover{background:rgba(255,255,255,.04);color:var(--t)}.nav.active{background:linear-gradient(135deg,rgba(56,189,248,.18),rgba(45,212,191,.11));border-color:var(--bh);color:#fff}"
+        ".nav span{width:18px;text-align:center;color:var(--a)}"
+        ".foot{margin-top:auto;padding:13px 14px;border-radius:14px;background:var(--gl2);border:1px solid var(--b);font-size:12px;color:var(--m)}"
+        ".dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:6px;box-shadow:0 0 8px var(--ok)}"
+        ".main{flex:1;padding:28px 32px;max-width:1240px;overflow-y:auto}"
+        ".top{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px;gap:12px;flex-wrap:wrap}"
+        ".top h2{font-size:22px;font-weight:700}.top p{font-size:13px;color:var(--m);margin-top:2px}"
+        ".pill{padding:7px 14px;border-radius:999px;background:var(--gl);border:1px solid var(--b);font-size:12px;color:var(--m);display:inline-flex;align-items:center;gap:8px}"
+        ".grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px}"
+        ".grid2{display:grid;grid-template-columns:1.5fr 1fr;gap:14px;margin-bottom:20px}"
+        ".card{background:var(--gl);backdrop-filter:blur(18px);border:1px solid var(--b);border-radius:16px;padding:18px 20px}"
+        ".card small{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--m);margin-bottom:8px}"
+        ".card b{font-size:30px;font-weight:700;background:linear-gradient(135deg,#fff,#7dd3fc);-webkit-background-clip:text;-webkit-text-fill-color:transparent}"
+        ".panel{background:var(--gl);backdrop-filter:blur(18px);border:1px solid var(--b);border-radius:16px;overflow:hidden;margin-bottom:18px}"
+        ".phead{padding:15px 18px;border-bottom:1px solid var(--b);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}"
+        ".phead h3{font-size:15px;font-weight:600}"
+        ".inp,select{background:rgba(7,12,20,.85);border:1px solid var(--b);color:var(--t);padding:9px 12px;border-radius:10px;font-size:13px;outline:none}"
+        ".inp:focus,select:focus{border-color:var(--a)}"
+        ".btn{background:linear-gradient(135deg,rgba(56,189,248,.24),rgba(45,212,191,.18));border:1px solid var(--bh);color:#e0f7ff;padding:8px 14px;border-radius:10px;font-size:13px;font-weight:500;cursor:pointer}"
+        ".btn-d{background:rgba(248,113,113,.14);border-color:rgba(248,113,113,.35);color:#fecaca}"
+        ".bars{display:flex;align-items:flex-end;gap:8px;height:135px;padding:18px 18px 10px;overflow-x:auto}"
+        ".bcol{min-width:34px;flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;height:100%;justify-content:flex-end}"
+        ".bpair{display:flex;align-items:flex-end;gap:3px;width:100%;height:95px;justify-content:center}"
+        ".b1{width:10px;min-height:4px;border-radius:5px 5px 2px 2px;background:var(--a)}.b2{width:10px;min-height:4px;border-radius:5px 5px 2px 2px;background:var(--a2)}"
+        ".bcol span{font-size:10px;color:var(--m);white-space:nowrap}"
+        ".vlist{padding:14px 18px;display:flex;flex-direction:column;gap:11px;max-height:175px;overflow-y:auto}"
+        ".vrow{display:flex;align-items:center;justify-content:space-between;font-size:13px}"
+        ".vtrack{height:6px;background:rgba(255,255,255,.06);border-radius:999px;overflow:hidden;margin-top:5px}.vfill{height:100%;background:linear-gradient(90deg,var(--a),var(--a2));border-radius:999px}"
+        "table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;padding:12px 16px;background:rgba(255,255,255,.02);color:var(--m);border-bottom:1px solid var(--b)}td{padding:11px 16px;border-bottom:1px solid rgba(255,255,255,.04)}"
+        "code{background:rgba(56,189,248,.12);color:#7dd3fc;padding:3px 8px;border-radius:7px;font-family:Consolas,monospace}.badge{background:rgba(45,212,191,.14);color:#99f6e4;border:1px solid rgba(45,212,191,.28);padding:3px 9px;border-radius:999px;font-size:12px}"
+        ".note{color:var(--a);cursor:pointer;border-bottom:1px dashed rgba(56,189,248,.4)}.tab{display:none}.tab.active{display:block}"
+        ".srow{display:flex;align-items:center;justify-content:space-between;padding:15px 18px;border-bottom:1px solid rgba(255,255,255,.05);gap:16px}.srow p{font-size:12.5px;color:var(--m);margin-top:3px}"
+        "@media(max-width:900px){body{flex-direction:column}.side{width:100%;flex-direction:row;overflow-x:auto}.grid,.grid2{grid-template-columns:1fr}}"
+    )
+js = (
+        "var O=String.fromCharCode(60),C=String.fromCharCode(62);"
+        "function el(tg,at,inH){return O+tg+(at?' '+at:'')+C+(inH||'')+O+'/'+tg+C}"
+        "var cache={devices:{},active_rooms:[],timeline:[],admins:[]},tm=null;"
+        "var auth={u:localStorage.getItem('hu')||'',p:localStorage.getItem('hp')||''};"
+        "var titles={overview:'Обзор и аналитика установок',geo:'Страны и версии лаунчера',rooms:'Активные комнаты через мост Harmony',settings:'Настройки и администраторы'};"
+        "function hdrs(){return {'Content-Type':'application/json','X-Admin-User':auth.u,'X-Admin-Pass':auth.p}}"
+        "async function doLogin(){"
+        "  var u=document.getElementById('lInp').value.trim(),p=document.getElementById('pInp').value.trim();"
+        "  var r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user:u,pass:p})});"
+        "  var d=await r.json();"
+        "  if(d.ok){auth={u:u,p:p};localStorage.setItem('hu',u);localStorage.setItem('hp',p);document.getElementById('lockScr').style.display='none';document.getElementById('admBadge').textContent=u+' · '+d.role;fetchStats();setRef(10000)}"
+        "  else{document.getElementById('lErr').textContent=d.error||'Ошибка входа'}"
+        "}"
+        "function logout(){localStorage.removeItem('hu');localStorage.removeItem('hp');location.reload()}"
+        "function openTab(n,b){document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('active')});document.querySelectorAll('.nav').forEach(function(x){x.classList.remove('active')});document.getElementById('tab-'+n).classList.add('active');b.classList.add('active');document.getElementById('pageTitle').textContent=titles[n]}"
+        "function fmt(ts){return ts?new Date(ts*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'—'}"
+        "function renderBars(){"
+        "  var list=cache.timeline||[],box=document.getElementById('chartBars');"
+        "  if(!list.length){box.innerHTML=el('div','style=\"color:var(--m);font-size:13px;margin:auto\"','График появится после первых запусков');return}"
+        "  var mx=Math.max.apply(null,list.map(function(x){return Math.max(x.new,x.active,1)}));"
+        "  box.innerHTML=list.map(function(x){var h1=Math.round((x.new/mx)*90)+4,h2=Math.round((x.active/mx)*90)+4;return el('div','class=\"bcol\"',el('div','class=\"bpair\"',el('div','class=\"b1\" style=\"height:'+h1+'px\" title=\"Новых: '+x.new+'\"','')+el('div','class=\"b2\" style=\"height:'+h2+'px\" title=\"Активных: '+x.active+'\"',''))+el('span','',x.day))}).join('');"
+        "}"
+        "function renderDist(mapObj,elId){"
+        "  var arr=Object.entries(mapObj).sort(function(a,b){return b[1]-a[1]});"
+        "  var tot=arr.reduce(function(s,x){return s+x[1]},0)||1,box=document.getElementById(elId);"
+        "  if(!arr.length){box.innerHTML=el('div','style=\"color:var(--m);font-size:13px\"','Нет данных');return}"
+        "  box.innerHTML=arr.map(function(x){var pct=Math.round((x[1]/tot)*100);return el('div','',el('div','class=\"vrow\"',el('span','',x[0])+el('b','',x[1]+' ('+pct+'%)'))+el('div','class=\"vtrack\"',el('div','class=\"vfill\" style=\"width:'+pct+'%\"','')))}).join('');"
+        "}"
+        "function renderUsers(){"
+        "  var q=(document.getElementById('qInp').value||'').trim().toLowerCase();"
+        "  var arr=Object.entries(cache.devices||{}).sort(function(a,b){return (b[1].last||0)-(a[1].last||0)});"
+        "  var f=q?arr.filter(function(x){return (x[0]+(x[1].note||'')+(x[1].geo||'')+(x[1].v||'')).toLowerCase().indexOf(q)!==-1}):arr;"
+        "  var tb=document.getElementById('uBody');"
+        "  if(!f.length){tb.innerHTML=el('tr','',el('td','colspan=\"6\" style=\"text-align:center;color:var(--m);padding:24px\"','Пока нет записей'));return}"
+        "  tb.innerHTML=f.map(function(x){var id=x[0],i=x[1],nt=i.note||'Подписать…';return el('tr','',el('td','',el('code','',id))+el('td','',el('span','class=\"note\" onclick=\"editNote(\\''+id+'\\')\"',nt))+el('td','',(i.geo||'🌍 Неизвестно'))+el('td','',el('span','class=\"badge\"','v'+(i.v||'?')))+el('td','',String(i.runs||1))+el('td','',fmt(i.last)))}).join('');"
+        "}"
+        "function renderRooms(){"
+        "  var l=cache.active_rooms||[],tb=document.getElementById('rBody');"
+        "  if(!l.length){tb.innerHTML=el('tr','',el('td','colspan=\"4\" style=\"text-align:center;color:var(--m);padding:24px\"','Сейчас нет открытых комнат'));return}"
+        "  tb.innerHTML=l.map(function(r){return el('tr','',el('td','',el('code','',r.code))+el('td','',String(r.guests))+el('td','',Math.floor(r.uptime_sec/60)+' мин '+(r.uptime_sec%60)+' сек')+el('td','',el('button','class=\"btn btn-d\" onclick=\"clsRoom(\\''+r.code+'\\')\"','Закрыть')))}).join('');"
+        "}"
+        "async function fetchStats(){"
+        "  try{"
+        "    var t0=performance.now();var r=await fetch('/stats.json',{headers:hdrs()});"
+        "    if(r.status===401){document.getElementById('lockScr').style.display='grid';return}"
+        "    var ms=Math.round(performance.now()-t0);cache=await r.json();"
+        "    document.getElementById('srvPing').textContent=ms+' мс';"
+        "    document.getElementById('stUsers').textContent=cache.total_unique_users||0;"
+        "    document.getElementById('st24h').textContent=cache.active_last_24h||0;"
+        "    document.getElementById('stRooms').textContent=cache.active_rooms_count||0;"
+        "    document.getElementById('stRuns').textContent=cache.total_runs||0;"
+        "    document.getElementById('lastSync').textContent='Обновлено в '+new Date().toLocaleTimeString('ru-RU');"
+        "    var gMap={},vMap={};Object.values(cache.devices||{}).forEach(function(d){var g=d.geo||'🌍 Неизвестно';gMap[g]=(gMap[g]||0)+1;var v='v'+(d.v||'?');vMap[v]=(vMap[v]||0)+1});"
+        "    renderBars();renderDist(gMap,'geoTop');renderDist(gMap,'geoFull');renderDist(vMap,'verFull');renderUsers();renderRooms();"
+        "    document.getElementById('admBody').innerHTML=(cache.admins||[]).map(function(a){return el('tr','',el('td','',el('code','',a.user))+el('td','',a.role)+el('td','',el('span','class=\"badge\"','Активен')))}).join('');"
+        "  }catch(e){}"
+        "}"
+        "async function editNote(id){var cur=(cache.devices[id]&&cache.devices[id].note)||'';var v=prompt('Заметка для '+id+':',cur);if(v!==null){await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'set_note',id:id,note:v})});fetchStats()}}"
+        "function setRef(ms){if(tm)clearInterval(tm);var v=Number(ms);document.getElementById('ivLbl').textContent=v?(v/1000)+'с':'пауза';if(v>0)tm=setInterval(fetchStats,v)}"
+        "async function clrTests(){await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'clear_tests'})});fetchStats()}"
+        "async function clsRoom(code){await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'close_room',code:code})});fetchStats()}"
+        "function expJson(){var b=new Blob([JSON.stringify(cache.devices||{},null,2)],{type:'application/json'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='harmony-users-backup.json';a.click()}"
+        "function impJson(inp){var f=inp.files[0];if(!f)return;var rd=new FileReader();rd.onload=async function(){try{var obj=JSON.parse(rd.result);await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'import_json',devices:obj})});fetchStats()}catch(e){alert('Неверный JSON')}};rd.readAsText(f)}"
+        "if(auth.u&&auth.p){document.getElementById('lockScr').style.display='none';document.getElementById('admBadge').textContent=auth.u;fetchStats();setRef(10000)}"
+    )
+js = (
+        "var O=String.fromCharCode(60),C=String.fromCharCode(62);"
+        "function el(tg,at,inH){return O+tg+(at?' '+at:'')+C+(inH||'')+O+'/'+tg+C}"
+        "var cache={devices:{},active_rooms:[],timeline:[],admins:[]},tm=null;"
+        "var auth={u:localStorage.getItem('hu')||'',p:localStorage.getItem('hp')||''};"
+        "var titles={overview:'Обзор и аналитика установок',geo:'Страны и версии лаунчера',rooms:'Активные комнаты через мост Harmony',settings:'Настройки и администраторы'};"
+        "function hdrs(){return {'Content-Type':'application/json','X-Admin-User':auth.u,'X-Admin-Pass':auth.p}}"
+        "async function doLogin(){"
+        "  var u=document.getElementById('lInp').value.trim(),p=document.getElementById('pInp').value.trim();"
+        "  var r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user:u,pass:p})});"
+        "  var d=await r.json();"
+        "  if(d.ok){auth={u:u,p:p};localStorage.setItem('hu',u);localStorage.setItem('hp',p);document.getElementById('lockScr').style.display='none';document.getElementById('admBadge').textContent=u+' · '+d.role;fetchStats();setRef(10000)}"
+        "  else{document.getElementById('lErr').textContent=d.error||'Ошибка входа'}"
+        "}"
+        "function logout(){localStorage.removeItem('hu');localStorage.removeItem('hp');location.reload()}"
+        "function openTab(n,b){document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('active')});document.querySelectorAll('.nav').forEach(function(x){x.classList.remove('active')});document.getElementById('tab-'+n).classList.add('active');b.classList.add('active');document.getElementById('pageTitle').textContent=titles[n]}"
+        "function fmt(ts){return ts?new Date(ts*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'—'}"
+        "function renderBars(){"
+        "  var list=cache.timeline||[],box=document.getElementById('chartBars');"
+        "  if(!list.length){box.innerHTML=el('div','style=\"color:var(--m);font-size:13px;margin:auto\"','График появится после первых запусков');return}"
+        "  var mx=Math.max.apply(null,list.map(function(x){return Math.max(x.new,x.active,1)}));"
+        "  box.innerHTML=list.map(function(x){var h1=Math.round((x.new/mx)*90)+4,h2=Math.round((x.active/mx)*90)+4;return el('div','class=\"bcol\"',el('div','class=\"bpair\"',el('div','class=\"b1\" style=\"height:'+h1+'px\" title=\"Новых: '+x.new+'\"','')+el('div','class=\"b2\" style=\"height:'+h2+'px\" title=\"Активных: '+x.active+'\"',''))+el('span','',x.day))}).join('');"
+        "}"
+        "function renderDist(mapObj,elId){"
+        "  var arr=Object.entries(mapObj).sort(function(a,b){return b[1]-a[1]});"
+        "  var tot=arr.reduce(function(s,x){return s+x[1]},0)||1,box=document.getElementById(elId);"
+        "  if(!arr.length){box.innerHTML=el('div','style=\"color:var(--m);font-size:13px\"','Нет данных');return}"
+        "  box.innerHTML=arr.map(function(x){var pct=Math.round((x[1]/tot)*100);return el('div','',el('div','class=\"vrow\"',el('span','',x[0])+el('b','',x[1]+' ('+pct+'%)'))+el('div','class=\"vtrack\"',el('div','class=\"vfill\" style=\"width:'+pct+'%\"','')))}).join('');"
+        "}"
+        "function renderUsers(){"
+        "  var q=(document.getElementById('qInp').value||'').trim().toLowerCase();"
+        "  var arr=Object.entries(cache.devices||{}).sort(function(a,b){return (b[1].last||0)-(a[1].last||0)});"
+        "  var f=q?arr.filter(function(x){return (x[0]+(x[1].note||'')+(x[1].geo||'')+(x[1].v||'')).toLowerCase().indexOf(q)!==-1}):arr;"
+        "  var tb=document.getElementById('uBody');"
+        "  if(!f.length){tb.innerHTML=el('tr','',el('td','colspan=\"6\" style=\"text-align:center;color:var(--m);padding:24px\"','Пока нет записей'));return}"
+        "  tb.innerHTML=f.map(function(x){var id=x[0],i=x[1],nt=i.note||'Подписать…';return el('tr','',el('td','',el('code','',id))+el('td','',el('span','class=\"note\" onclick=\"editNote(\\''+id+'\\')\"',nt))+el('td','',(i.geo||'🌍 Неизвестно'))+el('td','',el('span','class=\"badge\"','v'+(i.v||'?')))+el('td','',String(i.runs||1))+el('td','',fmt(i.last)))}).join('');"
+        "}"
+        "function renderRooms(){"
+        "  var l=cache.active_rooms||[],tb=document.getElementById('rBody');"
+        "  if(!l.length){tb.innerHTML=el('tr','',el('td','colspan=\"4\" style=\"text-align:center;color:var(--m);padding:24px\"','Сейчас нет открытых комнат'));return}"
+        "  tb.innerHTML=l.map(function(r){return el('tr','',el('td','',el('code','',r.code))+el('td','',String(r.guests))+el('td','',Math.floor(r.uptime_sec/60)+' мин '+(r.uptime_sec%60)+' сек')+el('td','',el('button','class=\"btn btn-d\" onclick=\"clsRoom(\\''+r.code+'\\')\"','Закрыть')))}).join('');"
+        "}"
+        "async function fetchStats(){"
+        "  try{"
+        "    var t0=performance.now();var r=await fetch('/stats.json',{headers:hdrs()});"
+        "    if(r.status===401){document.getElementById('lockScr').style.display='grid';return}"
+        "    var ms=Math.round(performance.now()-t0);cache=await r.json();"
+        "    document.getElementById('srvPing').textContent=ms+' мс';"
+        "    document.getElementById('stUsers').textContent=cache.total_unique_users||0;"
+        "    document.getElementById('st24h').textContent=cache.active_last_24h||0;"
+        "    document.getElementById('stRooms').textContent=cache.active_rooms_count||0;"
+        "    document.getElementById('stRuns').textContent=cache.total_runs||0;"
+        "    document.getElementById('lastSync').textContent='Обновлено в '+new Date().toLocaleTimeString('ru-RU');"
+        "    var gMap={},vMap={};Object.values(cache.devices||{}).forEach(function(d){var g=d.geo||'🌍 Неизвестно';gMap[g]=(gMap[g]||0)+1;var v='v'+(d.v||'?');vMap[v]=(vMap[v]||0)+1});"
+        "    renderBars();renderDist(gMap,'geoTop');renderDist(gMap,'geoFull');renderDist(vMap,'verFull');renderUsers();renderRooms();"
+        "    document.getElementById('admBody').innerHTML=(cache.admins||[]).map(function(a){return el('tr','',el('td','',el('code','',a.user))+el('td','',a.role)+el('td','',el('span','class=\"badge\"','Активен')))}).join('');"
+        "  }catch(e){}"
+        "}"
+        "async function editNote(id){var cur=(cache.devices[id]&&cache.devices[id].note)||'';var v=prompt('Заметка для '+id+':',cur);if(v!==null){await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'set_note',id:id,note:v})});fetchStats()}}"
+        "function setRef(ms){if(tm)clearInterval(tm);var v=Number(ms);document.getElementById('ivLbl').textContent=v?(v/1000)+'с':'пауза';if(v>0)tm=setInterval(fetchStats,v)}"
+        "async function clrTests(){await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'clear_tests'})});fetchStats()}"
+        "async function clsRoom(code){await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'close_room',code:code})});fetchStats()}"
+        "function expJson(){var b=new Blob([JSON.stringify(cache.devices||{},null,2)],{type:'application/json'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='harmony-users-backup.json';a.click()}"
+        "function impJson(inp){var f=inp.files[0];if(!f)return;var rd=new FileReader();rd.onload=async function(){try{var obj=JSON.parse(rd.result);await fetch('/admin',{method:'POST',headers:hdrs(),body:JSON.stringify({action:'import_json',devices:obj})});fetchStats()}catch(e){alert('Неверный JSON')}};rd.readAsText(f)}"
+        "if(auth.u&&auth.p){document.getElementById('lockScr').style.display='none';document.getElementById('admBadge').textContent=auth.u;fetchStats();setRef(10000)}"
+    )
