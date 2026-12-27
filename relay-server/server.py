@@ -125,91 +125,39 @@ def get_client_ip(request):
     return request.remote or "0.0.0.0"
 
 async def resolve_geo(ip, dev_id):
-    if not ip or ip in ("127.0.0.1", "0.0.0.0", "::1"):
+    ip = (ip or "").strip().split(":")[0]
+    if not ip or ip in ("127.0.0.1", "0.0.0.0", "::1") or ip.startswith(("10.", "192.168.")):
         return
     if ip in GEO_CACHE:
         if dev_id in STATE["devices"]:
             STATE["devices"][dev_id]["geo"] = GEO_CACHE[ip]
         return
-    sources = [f"https://ipinfo.io{ip}/json", f"https://ipapi.co{ip}/json/", f"https://ipwho.is{ip}"]
-    async with aiohttp.ClientSession() as session:
+    S = chr(47)
+    sources = [
+        f"https:{S}{S}ipwho.is{S}{ip}",
+        f"https:{S}{S}ipapi.co{S}{ip}{S}json{S}",
+        f"https:{S}{S}ipinfo.io{S}{ip}{S}json",
+    ]
+    async with aiohttp.ClientSession(headers={"User-Agent": "HarmonyControl/1.3"}) as session:
         for url in sources:
             try:
-                async with session.get(url, timeout=4) as r:
+                async with session.get(url, timeout=6) as r:
                     if r.status == 200:
-                        d = await r.json()
+                        d = await r.json(content_type=None)
                         if d.get("success") is False or d.get("error"):
                             continue
                         country = d.get("country_name") or d.get("country") or "Неизвестно"
                         code = (d.get("country_code") or d.get("country") or "UN")[:2].upper()
                         city = d.get("city") or ""
-                        geo = {"country": country, "code": code, "city": city}
-                        GEO_CACHE[ip] = geo
-                        if dev_id in STATE["devices"]:
-                            STATE["devices"][dev_id]["geo"] = geo
-                            trigger_gist_save()
-                        return
+                        if code and code != "UN":
+                            geo = {"country": country, "code": code, "city": city}
+                            GEO_CACHE[ip] = geo
+                            if dev_id in STATE["devices"]:
+                                STATE["devices"][dev_id]["geo"] = geo
+                            return
             except Exception:
                 continue
 
-import secrets
-
-SESSIONS = {}
-LOGIN_ATTEMPTS = {}
-RATE_LIMITS = {}
-
-def is_rate_limited(key, max_calls, window_sec):
-    ts = now_ts()
-    arr = [t for t in RATE_LIMITS.get(key, []) if ts - t < window_sec]
-    if len(arr) >= max_calls:
-        RATE_LIMITS[key] = arr
-        return True
-    arr.append(ts)
-    RATE_LIMITS[key] = arr
-    return False
-
-def get_admins_db():
-    db = STATE.setdefault("admins_db", {})
-    for k, v in DEFAULT_ADMINS.items():
-        if k not in db:
-            db[k] = dict(v)
-    return db
-
-def check_admin(request):
-    ts = now_ts()
-    db = get_admins_db()
-    tok = request.headers.get("X-Admin-Token", "").strip()
-    if tok and tok in SESSIONS:
-        sess = SESSIONS[tok]
-        u = sess["user"]
-        if ts < sess["exp"] and db.get(u, {}).get("active", True):
-            admin_last_seen[u] = ts
-            return u
-        else:
-            SESSIONS.pop(tok, None)
-    u = request.headers.get("X-Admin-User", "").strip()
-    p = request.headers.get("X-Admin-Pass", "").strip()
-    info = db.get(u)
-    if info and info.get("active", True):
-        if info["pass"] == p or ts < info.get("bypass_until", 0):
-            admin_last_seen[u] = ts
-            return u
-    return None
-@web.middleware
-async def cors_middleware(request, handler):
-    if request.method == "OPTIONS":
-        resp = web.Response(status=204)
-    else:
-        try:
-            resp = await handler(request)
-        except web.HTTPException as ex:
-            resp = ex
-    origin = request.headers.get("Origin", "*")
-    resp.headers["Access-Control-Allow-Origin"] = origin if origin else "*"
-    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Admin-User, X-Admin-Pass, X-Admin-Token"
-    resp.headers["Access-Control-Max-Age"] = "86400"
-    return resp
 async def health(request):
     return web.json_response({
         "status": "ok",
@@ -223,13 +171,23 @@ async def stats_redirect(request):
 
 async def get_config(request):
     dev_id = request.query.get("id", "").strip()
-    personal_msg = STATE["user_messages"].get(dev_id, "") if dev_id else ""
+    raw_msg = STATE["user_messages"].get(dev_id, "") if dev_id else ""
+    if isinstance(raw_msg, dict):
+        pm_obj = raw_msg
+    elif raw_msg:
+        pm_obj = {"text": str(raw_msg), "author": "Администрация", "ts": 0}
+    else:
+        pm_obj = None
+    is_banned = (dev_id in STATE["banned_ids"]) if dev_id else False
+    ban_detail = STATE["bans_info"].get(dev_id, {"reason": "Нарушение правил проекта", "author": "Администратор", "ts": 0}) if is_banned else None
     return web.json_response({
         "ok": True,
         "config": STATE["config"],
         "motd": STATE["motd"],
-        "banned": dev_id in STATE["banned_ids"] if dev_id else False,
-        "personal_message": personal_msg
+        "banned": is_banned,
+        "ban_info": ban_detail,
+        "personal_message": pm_obj["text"] if pm_obj else "",
+        "personal_msg_obj": pm_obj
     })
 
 async def ping_install(request):
@@ -357,6 +315,49 @@ async def report_crash(request):
     asyncio.create_task(send_tg(f"🔴 <b>Краш-репорт Harmony</b>\nИгрок: {nick or dev_id[:10]}\nПричина: <b>{reason}</b>\nСборка: {mc_ver} ({loader})"))
     trigger_gist_save()
     return web.json_response({"ok": True, "crash_id": crash_entry["id"], "reason": reason})
+async def player_action(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Bad JSON"}, status=400)
+    act = str(data.get("action", "")).strip()
+    dev_id = str(data.get("id", "")).strip()[:32]
+    nick = str(data.get("nick", "")).strip()[:32]
+    text = str(data.get("text", "")).strip()[:500]
+    if not dev_id or not text:
+        return web.json_response({"ok": False, "error": "Empty fields"}, status=400)
+    ts = now_ts()
+    if act == "appeal":
+        for ap in STATE["appeals"]:
+            if ap["id"] == dev_id and ap["status"] == "pending":
+                ap["text"] = text
+                ap["ts"] = ts
+                return web.json_response({"ok": True, "updated": True})
+        b_info = STATE["bans_info"].get(dev_id, {})
+        STATE["appeals"].insert(0, {
+            "id": dev_id,
+            "nick": nick or STATE["devices"].get(dev_id, {}).get("nick", ""),
+            "text": text,
+            "ban_reason": b_info.get("reason", ""),
+            "banned_by": b_info.get("author", ""),
+            "ts": ts,
+            "status": "pending"
+        })
+        del STATE["appeals"][100:]
+        add_event("appeal", f"Апелляция от {nick or dev_id[:10]}: {text[:45]}", dev_id)
+        return web.json_response({"ok": True})
+    elif act == "reply_pm":
+        STATE["user_replies"].insert(0, {
+            "id": dev_id,
+            "nick": nick or STATE["devices"].get(dev_id, {}).get("nick", ""),
+            "text": text,
+            "ts": ts
+        })
+        del STATE["user_replies"][100:]
+        add_event("reply", f"Ответ игрока {nick or dev_id[:10]}: {text[:45]}", dev_id)
+        return web.json_response({"ok": True})
+    return web.json_response({"ok": False, "error": "Unknown action"}, status=400)
+
 async def login_api(request):
     ip = get_client_ip(request)
     ts = now_ts()
@@ -494,6 +495,41 @@ async def admin_action(request):
         add_event("config", f"Конфиг обновлён ({u})")
         add_audit(u, "Изменил Remote Config", json.dumps(STATE["config"]["flags"]))
 
+    elif action == "ban_user":
+        dev_id = str(data.get("id", "")).strip()
+        reason = str(data.get("reason", "")).strip()[:200] or "Нарушение правил проекта"
+        if dev_id:
+            STATE["banned_ids"].add(dev_id)
+            STATE["bans_info"][dev_id] = {"reason": reason, "author": u, "ts": now_ts()}
+            add_audit(u, "Забанил ID", f"{dev_id[:10]}: {reason}")
+            add_event("mod", f"Бан {dev_id[:10]} ({u}): {reason[:40]}", dev_id)
+
+    elif action == "unban_user":
+        dev_id = str(data.get("id", "")).strip()
+        if dev_id:
+            STATE["banned_ids"].discard(dev_id)
+            STATE["bans_info"].pop(dev_id, None)
+            for ap in STATE["appeals"]:
+                if ap["id"] == dev_id and ap["status"] == "pending":
+                    ap["status"] = "approved"
+            add_audit(u, "Разбанил ID", dev_id)
+            add_event("mod", f"Разбан {dev_id[:10]} ({u})", dev_id)
+
+    elif action == "resolve_appeal":
+        dev_id = str(data.get("id", "")).strip()
+        decision = str(data.get("decision", "rejected")).strip()
+        for ap in STATE["appeals"]:
+            if ap["id"] == dev_id and ap["status"] == "pending":
+                ap["status"] = decision
+                ap["resolved_by"] = u
+        if decision == "approved" and dev_id:
+            STATE["banned_ids"].discard(dev_id)
+            STATE["bans_info"].pop(dev_id, None)
+            add_audit(u, "Одобрил апелляцию и разбанил", dev_id)
+            add_event("appeal", f"Апелляция {dev_id[:10]} одобрена ({u})", dev_id)
+        else:
+            add_audit(u, "Отклонил апелляцию", dev_id)
+
     elif action == "toggle_ban":
         dev_id = str(data.get("id", "")).strip()
         if dev_id:
@@ -511,7 +547,7 @@ async def admin_action(request):
         msg = str(data.get("message", "")).strip()[:250]
         if dev_id:
             if msg:
-                STATE["user_messages"][dev_id] = msg
+                STATE["user_messages"][dev_id] = {"text": msg, "author": u, "ts": now_ts()} if msg else ""
                 add_audit(u, "Личное пуш-сообщение", f"{dev_id[:10]}: {msg}")
             else:
                 STATE["user_messages"].pop(dev_id, None)
@@ -665,6 +701,20 @@ async def on_startup(app):
     await gist_load()
     asyncio.create_task(cleanup_loop())
 
+@web.middleware
+async def cors_middleware(request, handler):
+    if request.method == "OPTIONS":
+        resp = web.Response(status=204)
+    else:
+        try:
+            resp = await handler(request)
+        except web.HTTPException as ex:
+            resp = ex
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Admin-User, X-Admin-Pass"
+    return resp
+
 def create_app():
     app = web.Application(middlewares=[cors_middleware])
     app.on_startup.append(on_startup)
@@ -673,6 +723,7 @@ def create_app():
     app.router.add_get("/config", get_config)
     app.router.add_get("/ping", ping_install)
     app.router.add_post("/crash", report_crash)
+    app.router.add_post("/player/action", player_action)
     app.router.add_post("/api/login", login_api)
     app.router.add_get("/stats.json", stats_json)
     app.router.add_get("/motd.json", motd_json)
