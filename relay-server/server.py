@@ -55,6 +55,8 @@ STATE = {
 def now_ts():
     return int(time.time())
 
+SERVER_STARTED_AT = int(time.time())
+
 def fmt_time(ts=None):
     dt = datetime.datetime.fromtimestamp(ts or now_ts(), tz=datetime.timezone(datetime.timedelta(hours=3)))
     return dt.strftime("%d.%m %H:%M:%S")
