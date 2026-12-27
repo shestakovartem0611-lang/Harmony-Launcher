@@ -257,13 +257,18 @@ async def ping_install(request):
         STATE["hourly_peaks"][hour_key] = online_count
 
     trigger_gist_save()
-    personal_msg = STATE["user_messages"].get(dev_id, "")
+    raw_pm = STATE["user_messages"].get(dev_id, "")
+    pm_obj = raw_pm if isinstance(raw_pm, dict) else ({"text": str(raw_pm), "author": "Администрация", "ts": 0} if raw_pm else None)
+    is_ban = dev_id in STATE["banned_ids"]
+    ban_inf = STATE.setdefault("bans_info", {}).get(dev_id, {"reason": "Нарушение правил проекта", "author": "Администратор", "ts": 0}) if is_ban else None
     return web.json_response({
         "ok": True,
         "motd": STATE["motd"],
         "config": STATE["config"],
-        "banned": dev_id in STATE["banned_ids"],
-        "personal_message": personal_msg
+        "banned": is_ban,
+        "ban_info": ban_inf,
+        "personal_message": pm_obj["text"] if pm_obj else "",
+        "personal_msg_obj": pm_obj
     })
 
 def classify_crash(log_text):
