@@ -523,6 +523,13 @@ async def admin_action(request):
         STATE["crashes"] = []
         add_audit(u, "Очистил краш-логи")
 
+    elif action == "clear_logs":
+        if u != "Harmony0611":
+            return web.json_response({"ok": False, "error": "Только Создатель"}, status=403)
+        STATE["audit_log"] = []
+        STATE["events"] = []
+        add_audit(u, "Очистил журналы событий и аудита")
+
     elif action == "clear_tests":
         before = len(STATE["devices"])
         STATE["devices"] = {k: v for k, v in STATE["devices"].items() if not k.upper().startswith("TEST")}
