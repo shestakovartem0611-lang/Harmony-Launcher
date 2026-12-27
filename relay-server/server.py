@@ -512,7 +512,11 @@ async def stats_json(request):
         "admins": admins_list,
         "audit_log": STATE["audit_log"],
         "gist_enabled": bool(GIST_ID and GIST_TOKEN),
-        "tg_enabled": bool(TG_BOT_TOKEN and TG_CHAT_ID)
+        "tg_enabled": bool(TG_BOT_TOKEN and TG_CHAT_ID),
+        "uptime_sec": max(0, int(time.time()) - SERVER_STARTED_AT),
+        "team_notes": STATE.setdefault("team_notes", {}),
+        "motd_history": STATE.setdefault("motd_history", [])[:20],
+        "maint_history": STATE.setdefault("maint_history", [])[:20]
     })
 
 async def motd_json(request):
@@ -539,7 +543,7 @@ async def admin_action(request):
         mtype = str(data.get("type", "info")).strip()
         STATE["motd"] = {"text": text, "type": mtype, "updated_at": now_ts(), "author": u}
         STATE.setdefault("motd_history", []).insert(0, {
-            "time": datetime.now(timezone(timedelta(hours=3))).strftime("%d.%m %H:%M"),
+            "time": datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=3))).strftime("%d.%m %H:%M"),
             "author": u,
             "type": mtype,
             "text": text
@@ -566,7 +570,7 @@ async def admin_action(request):
             STATE["config"]["maintenance"].update(cfg["maintenance"])
             _mc = STATE["config"]["maintenance"]
             STATE.setdefault("maint_history", []).insert(0, {
-                "time": datetime.now(timezone(timedelta(hours=3))).strftime("%d.%m %H:%M"),
+                "time": datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=3))).strftime("%d.%m %H:%M"),
                 "author": u,
                 "enabled": bool(_mc.get("enabled")),
                 "reason": _mc.get("reason", ""),
@@ -587,7 +591,7 @@ async def admin_action(request):
         tn = STATE.setdefault("team_notes", {"motd": "", "motd_by": "", "maint": "", "maint_by": ""})
         if scope in ("motd", "maint"):
             tn[scope] = note
-            tn[f"{scope}_by"] = f"{u} · {datetime.now(timezone(timedelta(hours=3))).strftime('%d.%m %H:%M')}"
+            tn[f"{scope}_by"] = f"{u} · {datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=3))).strftime('%d.%m %H:%M')}"
             add_audit(u, f"Обновил командную заметку ({scope})", note[:60] or "(очищено)")
             trigger_gist_save()
 
