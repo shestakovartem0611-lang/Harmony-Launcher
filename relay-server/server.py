@@ -351,6 +351,7 @@ async def player_action(request):
         })
         del STATE.setdefault("appeals", [])[100:]
         add_event("appeal", f"Апелляция от {nick or dev_id[:10]}: {text[:45]}", dev_id)
+        trigger_gist_save()
         return web.json_response({"ok": True})
     elif act == "reply_pm":
         STATE.setdefault("user_replies", []).insert(0, {
