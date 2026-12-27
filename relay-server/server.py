@@ -68,6 +68,7 @@ async def stats_json(r):
         return web.json_response({"error": "unauthorized"}, status=401)
     now = int(time.time())
     today = sum(1 for d in devices.values() if now - d["last"] < 86400)
+    online_now = sum(1 for d in devices.values() if now - d["last"] < 90)
     total_runs = sum(d.get("runs", 1) for d in devices.values())
     days_new, days_act = {}, {}
     for d in devices.values():
@@ -81,6 +82,7 @@ async def stats_json(r):
     return web.json_response({
         "total_unique_users": len(devices),
         "active_last_24h": today,
+        "online_now": online_now,
         "active_rooms_count": len(active_rooms),
         "total_runs": total_runs,
         "timeline": timeline,
@@ -182,7 +184,7 @@ def build_ui():
         ".top{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px;gap:12px;flex-wrap:wrap}"
         ".top h2{font-size:22px;font-weight:700}.top p{font-size:13px;color:var(--m);margin-top:2px}"
         ".pill{padding:7px 14px;border-radius:999px;background:var(--gl);border:1px solid var(--b);font-size:12px;color:var(--m);display:inline-flex;align-items:center;gap:8px}"
-        ".grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px}"
+        ".grid{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-bottom:20px}"
         ".grid2{display:grid;grid-template-columns:1.5fr 1fr;gap:14px;margin-bottom:20px}"
         ".card{background:var(--gl);backdrop-filter:blur(18px);border:1px solid var(--b);border-radius:16px;padding:18px 20px}"
         ".card small{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--m);margin-bottom:8px}"
@@ -247,7 +249,7 @@ function renderUsers(){
   var f=q?arr.filter(function(x){return (x[0]+(x[1].note||'')+(x[1].geo||'')+(x[1].v||'')).toLowerCase().indexOf(q)!==-1}):arr;
   var tb=document.getElementById('uBody');
   if(!f.length){tb.innerHTML=el('tr','',el('td','colspan="6" style="text-align:center;color:var(--m);padding:24px"','Пока нет записей'));return}
-  tb.innerHTML=f.map(function(x){var id=x[0],i=x[1],nt=i.note||'Подписать…';return el('tr','',el('td','',el('code','',id))+el('td','',el('span','class="note" data-id="'+id+'"',nt))+el('td','',(i.geo||'🌍 Неизвестно'))+el('td','',el('span','class="badge"','v'+(i.v||'?')))+el('td','',String(i.runs||1))+el('td','',fmt(i.last)))}).join('');
+  tb.innerHTML=f.map(function(x){var id=x[0],i=x[1],nt=i.note||'Подписать…';return el('tr','',el('td','',el('code','',id))+el('td','',el('span','class="note" data-id="'+id+'"',nt))+el('td','',(i.geo||'🌍 Неизвестно'))+el('td','',el('span','class="badge"','v'+(i.v||'?')))+el('td','',String(i.runs||1))+el('td','',stH))}).join('');
   tb.querySelectorAll('.note').forEach(function(sp){sp.onclick=function(){editNote(sp.getAttribute('data-id'))}});
 }
 function renderRooms(){
@@ -263,7 +265,7 @@ async function fetchStats(){
     var ms=Math.round(performance.now()-t0);cache=await r.json();
     document.getElementById('srvPing').textContent=ms+' мс';
     document.getElementById('stUsers').textContent=cache.total_unique_users||0;
-    document.getElementById('st24h').textContent=cache.active_last_24h||0;
+    document.getElementById('stOnline').textContent=cache.online_now||0;document.getElementById('st24h').textContent=cache.active_last_24h||0;
     document.getElementById('stRooms').textContent=cache.active_rooms_count||0;
     document.getElementById('stRuns').textContent=cache.total_runs||0;
     document.getElementById('lastSync').textContent='Обновлено в '+new Date().toLocaleTimeString('ru-RU');
@@ -302,7 +304,7 @@ if(auth.u&&auth.p){document.getElementById('lockScr').style.display='none';docum
     tab_ov = t("section", 'id="tab-overview" class="tab active"',
         t("div", 'class="grid"',
             t("div", 'class="card"', t("small", "", "Всего скачали (ID)") + t("b", 'id="stUsers"', "0")) +
-            t("div", 'class="card"', t("small", "", "Активны за 24ч") + t("b", 'id="st24h"', "0")) +
+            t("div", 'class="card"', t("small", "", "В сети сейчас") + t("b", 'id="stOnline" style="-webkit-text-fill-color:#34d399"', "0")) + t("div", 'class="card"', t("small", "", "Активны за 24ч") + t("b", 'id="st24h"', "0")) +
             t("div", 'class="card"', t("small", "", "Активных комнат") + t("b", 'id="stRooms"', "0")) +
             t("div", 'class="card"', t("small", "", "Всего запусков") + t("b", 'id="stRuns"', "0"))
         ) +
@@ -312,7 +314,7 @@ if(auth.u&&auth.p){document.getElementById('lockScr').style.display='none';docum
         ) +
         t("div", 'class="panel"',
             t("div", 'class="phead"', t("h3", "", "Все устройства") + v("input", 'class="inp" id="qInp" placeholder="Поиск по ID, заметке, стране, версии…" oninput="renderUsers()"')) +
-            t("table", "", t("thead", "", t("tr", "", t("th","","ID")+t("th","","Заметка")+t("th","","Страна / Город")+t("th","","Версия")+t("th","","Запусков")+t("th","","Последний вход"))) + t("tbody", 'id="uBody"'))
+            t("table", "", t("thead", "", t("tr", "", t("th","","ID")+t("th","","Заметка")+t("th","","Страна / Город")+t("th","","Версия")+t("th","","Запусков")+t("th","","Статус / Вход"))) + t("tbody", 'id="uBody"'))
         )
     )
 
