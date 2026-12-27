@@ -1,4 +1,4 @@
-import asyncio, os, time
+import asyncio, datetime, os, time
 from aiohttp import web, WSMsgType
 
 hosts = {}
@@ -6,7 +6,7 @@ room_guests = {}
 devices = {}
 
 async def health(r):
-    return web.Response(text=f"Harmony Relay OK | Active rooms: {len(hosts)} | Unique installs seen: {len(devices)}")
+    return web.Response(text=f"Harmony Relay OK | Active rooms: {len(hosts)} | Unique installs: {len(devices)}")
 
 async def ping_install(r):
     dev_id = r.query.get('id', '').strip()[:32]
@@ -21,7 +21,7 @@ async def ping_install(r):
             devices[dev_id]['runs'] += 1
     return web.json_response({'ok': True, 'total': len(devices)})
 
-async def stats(r):
+async def stats_json(r):
     now = int(time.time())
     today = sum(1 for d in devices.values() if now - d['last'] < 86400)
     return web.json_response({
@@ -30,6 +30,43 @@ async def stats(r):
         'active_rooms': len(hosts),
         'devices': devices
     })
+
+async def stats_page(r):
+    now = int(time.time())
+    today = sum(1 for d in devices.values() if now - d['last'] < 86400)
+    rows = []
+    for did, info in sorted(devices.items(), key=lambda x: x[1]['last'], reverse=True):
+        last_dt = datetime.datetime.fromtimestamp(info['last'] + 3*3600).strftime('%d.%m.%Y %H:%M')
+        rows.append(f"<tr><td><code>{did}</code></td><td><span class='badge'>v{info['v']}</span></td><td>{info['runs']}</td><td>{last_dt} МСК</td></tr>")
+    table_html = "".join(rows) if rows else "<tr><td colspan='4' style='text-align:center;color:#7f96a8;padding:24px'>Пока нет подключённых устройств — запустите Harmony Launcher v1.2.7</td></tr>"
+    html = f"""<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta http-equiv="refresh" content="15"><title>✦ Harmony Stats</title>
+<style>
+body{{margin:0;background:#080d14;color:#e6f4f1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:32px 16px}}
+.wrap{{max-width:860px;margin:0 auto}}
+.head{{display:flex;align-items:center;justify-content:space-between;margin-bottom:24px}}
+.logo{{font-size:22px;font-weight:700;letter-spacing:-0.3px}}
+.logo span{{color:#38bdf8}}
+.live{{font-size:12px;color:#34d399;background:rgba(52,211,153,.12);border:1px solid rgba(52,211,153,.3);padding:5px 12px;border-radius:999px}}
+.grid{{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:24px}}
+.card{{background:rgba(18,28,42,.72);backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.08);border-radius:16px;padding:20px}}
+.card small{{display:block;color:#8ba3b8;font-size:12px;margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px}}
+.card b{{font-size:32px;font-weight:700;background:linear-gradient(135deg,#fff,#7dd3fc);-webkit-background-clip:text;-webkit-text-fill-color:transparent}}
+.panel{{background:rgba(18,28,42,.72);border:1px solid rgba(255,255,255,.08);border-radius:16px;overflow:hidden}}
+table{{width:100%;border-collapse:collapse;font-size:14px}}
+th{{text-align:left;padding:14px 18px;background:rgba(255,255,255,.03);color:#8ba3b8;font-weight:600;border-bottom:1px solid rgba(255,255,255,.06)}}
+td{{padding:13px 18px;border-bottom:1px solid rgba(255,255,255,.05)}}
+code{{background:rgba(56,189,248,.12);color:#7dd3fc;padding:3px 8px;border-radius:6px;font-family:Consolas,monospace}}
+.badge{{background:rgba(255,255,255,.08);padding:3px 9px;border-radius:999px;font-size:12px}}
+</style></head><body><div class="wrap">
+<div class="head"><div class="logo"><span>✦</span> Harmony Launcher · Аналитика</div><div class="live">● Сервер активен (автообновление 15с)</div></div>
+<div class="grid">
+  <div class="card"><small>Всего скачали (Уникальные ID)</small><b>{len(devices)}</b></div>
+  <div class="card"><small>Активны за 24 часа</small><b>{today}</b></div>
+  <div class="card"><small>Активных комнат сейчас</small><b>{len(hosts)}</b></div>
+</div>
+<div class="panel"><table><thead><tr><th>ID устройства</th><th>Версия</th><th>Запусков</th><th>Последний вход</th></tr></thead><tbody>{table_html}</tbody></table></div>
+</div></body></html>"""
+    return web.Response(text=html, content_type='text/html')
 
 async def ws_host(r):
     code = r.match_info['code'].upper()
@@ -73,7 +110,8 @@ async def ws_join(r):
 app = web.Application()
 app.router.add_get('/', health)
 app.router.add_get('/ping', ping_install)
-app.router.add_get('/stats', stats)
+app.router.add_get('/stats', stats_page)
+app.router.add_get('/stats.json', stats_json)
 app.router.add_get('/host/{code}', ws_host)
 app.router.add_get('/join/{code}', ws_join)
 
