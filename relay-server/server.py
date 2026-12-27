@@ -1,3 +1,4 @@
+import secrets
 import os
 import time
 import json
@@ -358,6 +359,46 @@ async def player_action(request):
         return web.json_response({"ok": True})
     return web.json_response({"ok": False, "error": "Unknown action"}, status=400)
 
+LOGIN_ATTEMPTS = {}
+ADMIN_TOKENS = {}
+API_RATE = {}
+
+SESSIONS = {}
+RATE_BUCKETS = {}
+
+def is_rate_limited(key, limit, window):
+    ts = now_ts()
+    arr = [t for t in RATE_BUCKETS.get(key, []) if ts - t < window]
+    if len(arr) >= limit:
+        RATE_BUCKETS[key] = arr
+        return True
+    arr.append(ts)
+    RATE_BUCKETS[key] = arr
+    return False
+
+def get_admins_db():
+    db = {
+        "Harmony0611": {"pass": "Harmonyadmin", "role": "Создатель"},
+        "GhostiPeeK": {"pass": "GhostiPeeK12", "role": "Администратор"},
+    }
+    if isinstance(STATE.get("admins"), dict):
+        db.update(STATE["admins"])
+    return db
+
+def check_admin(request):
+    tok = (request.headers.get("X-Admin-Token") or "").strip()
+    if tok and tok in SESSIONS:
+        sess = SESSIONS[tok]
+        if now_ts() < sess.get("exp", 0):
+            return sess["user"]
+        SESSIONS.pop(tok, None)
+    u = (request.headers.get("X-Admin-User") or "").strip()
+    pw = (request.headers.get("X-Admin-Pass") or "").strip()
+    db = get_admins_db()
+    if u in db and db[u].get("pass") == pw:
+        return u
+    return None
+
 async def login_api(request):
     ip = get_client_ip(request)
     ts = now_ts()
@@ -712,7 +753,7 @@ async def cors_middleware(request, handler):
             resp = ex
     resp.headers["Access-Control-Allow-Origin"] = "*"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Admin-User, X-Admin-Pass"
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Admin-User, X-Admin-Pass, X-Admin-Token"
     return resp
 
 def create_app():
