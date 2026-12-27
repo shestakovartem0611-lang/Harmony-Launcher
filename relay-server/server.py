@@ -548,6 +548,19 @@ async def admin_action(request):
         add_event("config", f"Конфиг обновлён ({u})")
         add_audit(u, "Изменил Remote Config", json.dumps(STATE["config"]["flags"]))
 
+    elif action == "set_user_msg":
+        dev_id = str(data.get("id", "")).strip()
+        msg = str(data.get("message", "")).strip()[:500]
+        if dev_id:
+            if msg:
+                STATE["user_messages"][dev_id] = {"text": msg, "author": u, "ts": now_ts()}
+                add_audit(u, f"Отправил ЛС {dev_id}", msg[:60])
+                add_event("msg", f"ЛС игроку {dev_id[:10]} ({u}): {msg[:45]}", dev_id)
+            else:
+                STATE["user_messages"].pop(dev_id, None)
+                add_audit(u, "Удалил ЛС игрока", dev_id)
+            trigger_gist_save()
+
     elif action == "ban_user":
         dev_id = str(data.get("id", "")).strip()
         reason = str(data.get("reason", "")).strip()[:250]
