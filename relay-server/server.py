@@ -546,6 +546,19 @@ async def admin_action(request):
 
     elif action == "ban_user":
         dev_id = str(data.get("id", "")).strip()
+        reason = str(data.get("reason", "")).strip()[:250]
+        if dev_id and reason:
+            cur = STATE.get("banned_ids")
+            if not isinstance(cur, set):
+                STATE["banned_ids"] = set(cur or [])
+            STATE["banned_ids"].add(dev_id)
+            STATE.setdefault("bans_info", {})[dev_id] = {"reason": reason, "author": u, "ts": now_ts()}
+            add_audit(u, f"Забанил {dev_id}", reason)
+            add_event("ban", f"Блокировка {dev_id[:10]} ({u}): {reason}", dev_id)
+            trigger_gist_save()
+
+    
+        dev_id = str(data.get("id", "")).strip()
         reason = str(data.get("reason", "")).strip()[:200] or "Нарушение правил проекта"
         if dev_id:
             STATE["banned_ids"].add(dev_id)
